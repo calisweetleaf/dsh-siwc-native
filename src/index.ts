@@ -32,9 +32,10 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { SiwcAccountController } from './account-controller.ts'
 import { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts'
+import type { ModelOverride } from './adapter.ts'
 import { assertTokenApiBase } from './api-origin.ts'
-import { DEFAULT_AGENT_NAME_HINT } from './constants.ts'
-import { SiwcError } from './errors.ts'
+import { DEFAULT_AGENT_NAME_HINT } from 'siwc-core/constants'
+import { SiwcError } from 'siwc-core/errors'
 import { EFFORT_MAP } from './serialize.ts'
 import { AccountsStore } from './store.ts'
 import { loadedIdentity } from './doctor.ts'
@@ -59,6 +60,8 @@ export interface PluginConfig {
   apiBaseUrl?: string
   /** Reasoning effort materialized when a call names none. */
   reasoningEffort?: string
+  /** Per-model metadata corrections (contextWindow / efforts per model id). */
+  modelOverrides?: Record<string, ModelOverride>
   /** Accounts file override; default is the Harness home location. */
   storePath?: string
   /** Maximum time between incoming provider bytes (default 120 seconds). */
@@ -71,6 +74,8 @@ export interface ResolvedConfig {
   agentNameHint: string
   apiBaseUrl?: string
   reasoningEffort?: string
+  /** Per-model metadata corrections (contextWindow / efforts per model id). */
+  modelOverrides?: Record<string, ModelOverride>
   storePath?: string
   /** Maximum time between incoming provider bytes (default 120 seconds). */
   streamIdleTimeoutMs?: number
@@ -89,6 +94,7 @@ function resolveConfig(raw: PluginConfig): ResolvedConfig {
       : DEFAULT_AGENT_NAME_HINT,
     ...config.apiBaseUrl === undefined ? {} : { apiBaseUrl: config.apiBaseUrl },
     ...config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort },
+    ...config.modelOverrides === undefined ? {} : { modelOverrides: config.modelOverrides },
     ...config.storePath === undefined ? {} : { storePath: config.storePath },
     ...config.streamIdleTimeoutMs === undefined ? {} : { streamIdleTimeoutMs: config.streamIdleTimeoutMs },
   }
@@ -99,6 +105,7 @@ export const Config = Schema.object({
   agentNameHint: Schema.string().default(DEFAULT_AGENT_NAME_HINT).volatile(),
   apiBaseUrl: Schema.string().volatile(),
   reasoningEffort: Schema.string().volatile(),
+  modelOverrides: Schema.dict(Schema.object({ contextWindow: Schema.number(), efforts: Schema.array(Schema.string()) })).volatile(),
   storePath: Schema.string().volatile(),
   streamIdleTimeoutMs: Schema.number().volatile(),
 })
@@ -109,6 +116,19 @@ function validateConfig(value: ResolvedConfig): void {
   if (value.agentNameHint.trim().length === 0) throw new SiwcError('app name must not be empty', 'INVALID_CONFIG')
   if (value.reasoningEffort !== undefined && !Object.hasOwn(EFFORT_MAP, value.reasoningEffort)) {
     throw new SiwcError(`unsupported reasoning effort "${value.reasoningEffort}"`, 'INVALID_CONFIG')
+  }
+  if (value.modelOverrides !== undefined) {
+    for (const [model, override] of Object.entries(value.modelOverrides)) {
+      if (model.trim().length === 0) throw new SiwcError('model override id must not be empty', 'INVALID_CONFIG')
+      if (override.contextWindow !== undefined && (!Number.isSafeInteger(override.contextWindow) || override.contextWindow <= 0)) {
+        throw new SiwcError(`model override contextWindow for "${model}" must be a positive integer`, 'INVALID_CONFIG')
+      }
+      for (const effort of override.efforts ?? []) {
+        if (!Object.hasOwn(EFFORT_MAP, effort)) {
+          throw new SiwcError(`unsupported reasoning effort "${effort}" in model override for "${model}"`, 'INVALID_CONFIG')
+        }
+      }
+    }
   }
   if (value.streamIdleTimeoutMs !== undefined && (!Number.isSafeInteger(value.streamIdleTimeoutMs) || value.streamIdleTimeoutMs <= 0)) {
     throw new SiwcError('stream idle timeout must be a positive integer in milliseconds', 'INVALID_CONFIG')
@@ -133,6 +153,7 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
     store: () => store(),
     apiBaseUrl: () => current().apiBaseUrl,
     reasoningEffort: () => current().reasoningEffort,
+    modelOverrides: () => current().modelOverrides,
     streamIdleTimeoutMs: () => current().streamIdleTimeoutMs,
   })
 
@@ -238,7 +259,7 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
 // ---------------------------------------------------------------------------
 
 export { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts'
-export type { SiwcAdapterOptions } from './adapter.ts'
+export type { ModelOverride, SiwcAdapterOptions } from './adapter.ts'
 
 export {
   discoverEndpoints,
@@ -250,6 +271,7 @@ export {
   refreshAccount,
 } from './oauth.ts'
 export type {
+  CatalogFetch,
   CatalogModel,
   LoginOptions,
   LoginReporter,
@@ -268,10 +290,19 @@ export {
   planGranted,
   publicView,
 } from './store.ts'
-export type { AccountRecord, AccountsDocument, TokenSet } from './store.ts'
+export type { AccountRecord, AccountsDocument, TokenSet, UsageTotals } from './store.ts'
 
 export { EFFORT_MAP, serializeRequest } from './serialize.ts'
 export type { ResponsesInputItem, ResponsesRequest } from './serialize.ts'
+
+export { ThinkingSmoother } from 'siwc-core/thinking'
+export type { ThinkingEvent, ThinkingSmootherOptions, ThinkingState, ThinkingStep, ThinkingView } from 'siwc-core/thinking'
+
+
+
+// The cache-probe harness is a dev-only research tool, not part of the plugin's
+// public API. Dev scripts import it directly from './probe.ts' (see
+// scripts/probe-wire.mjs); it is excluded from the published package.
 
 export type { CallbackOutcome } from './oauth.ts'
 
@@ -283,7 +314,7 @@ export {
   isSubscriptionError,
   isUsageLimitError,
   SiwcError,
-} from './errors.ts'
+} from 'siwc-core/errors'
 
 export { API_ORIGIN, assertTokenApiBase } from './api-origin.ts'
 
@@ -293,15 +324,15 @@ export {
   ISSUER,
   MANAGE_USAGE_URL,
   PLAN_SCOPE,
-} from './constants.ts'
+} from 'siwc-core/constants'
 
 export { SiwcAccountController } from './account-controller.ts'
 export { doctorReport, loadedIdentity } from './doctor.ts'
 
 
-export { localizeError, localizeMessage } from './errors.ts'
+export { localizeError, localizeMessage } from 'siwc-core/errors'
 export { pageLocale } from './pages.ts'
-export type { Locale } from './i18n.ts'
+export type { Locale } from 'siwc-core/i18n'
 
 export type { SiwcAccountControllerOptions } from './account-controller.ts'
-export type { SiwcLoginStage, SiwcAccountIdentity, SiwcAccountAttempt, SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from './account-types.ts'
+export type { SiwcLoginStage, SiwcAccountIdentity, SiwcAccountAttempt, SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from 'siwc-core/account-types'

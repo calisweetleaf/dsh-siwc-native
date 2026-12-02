@@ -5,7 +5,7 @@
  *
  * @module dsh-chatgpt-siwc/locales/cli
  */
-import { type Dictionaries, type Locale, type MessageParams } from '../i18n.ts';
+import { type Dictionaries, type Locale, type MessageParams } from 'siwc-core/i18n';
 export declare const cliEn: {
     readonly loginPlanGranted: "plan usage: granted — this account can serve model calls.";
     readonly loginPlanNotGranted: "plan usage: NOT granted — identity only. Check plan access for this app in ChatGPT settings.";

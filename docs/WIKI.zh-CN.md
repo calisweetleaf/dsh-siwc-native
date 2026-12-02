@@ -2,10 +2,10 @@
 wiki:
   lang: zh-CN
   translation_of: WIKI.md
-  source_sha256: d8e8ca1d582e76802e84a98950f21bede9801b106a13c460937ba08bff8a1632   # sha256 of WIKI.md body at translation time; mismatch = stale
-  source_commit: 02013f245d5b8395ac5164ca4d4e9f57932317ac
+  source_sha256: 67c91ad179955aa68bb41780b361cf4594cf88d5f4f48f91e76488ec5b84a726   # sha256 of WIKI.md body at translation time; mismatch = stale
+  source_commit: 883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53
   publish_as: Home-zh-CN.md
-  rc5_note: 关于 0.2.1-rc.5 + session-id 补丁的事实是对 siwc-rc5-session-id.zip（md5 c82d2197bad82455dd0e4c45193b6b8a）验证的，不是针对已推送的提交——rc.5 尚未推送或发布（见“状态与路线图”）。
+  release_note: 2.1.0 的事实是在 release/2.1.0 工作树上验证的——npm ci、类型检查退出码 0、590/590 测试（33 个文件）、npm pack 161 个文件并捆绑 node_modules/siwc-core，且打包好的 tarball 已安装进一个空目录并导入。实时缓存命中率仍未测量；见“结果与证据”。
 Translate prose and table text. Keep code, commands, paths, keys, and numbers unchanged.
 If source_sha256 no longer matches WIKI.md, put the stale banner at the top until re-translated.
 -->
@@ -20,12 +20,12 @@ If source_sha256 no longer matches WIKI.md, put the stale banner at the top unti
 
 | | |
 | --- | --- |
-| 状态 | Alpha，截至 0.2.1-rc.5 + session-id 补丁（2026-11-11，仅 tarball，未发布；见“状态与路线图”） |
+| 状态 | 2.1.0 已就绪待发布（2026-12-02）：0.2.1-rc.5 引擎线加 35 个补丁，移植到 `main`，并在分支 `release/2.1.0` 上通过本地门禁；见“状态与路线图” |
 | 语言 / 运行时 | TypeScript，Node `^22.19.0 \|\| >=24.0.0`，DSH 宿主 `>=0.2.2-rc.1 <0.3.0`（`package.json`） |
 | 许可 | MIT |
-| 最新发布 | [v0.2.1-rc.3](https://github.com/calisweetleaf/dsh-chatgpt-swic/releases/tag/v0.2.1-rc.3)（2026-11-09；稳定版是 [v1.0.0](https://github.com/calisweetleaf/dsh-chatgpt-swic/releases/tag/v1.0.0)） |
-| npm | [dsh-chatgpt-siwc](https://www.npmjs.com/package/dsh-chatgpt-siwc)——最新版 2.0.1（2026-11-10），**不包含** rc.5 的缓存修复 |
-| 仓库 | [calisweetleaf/dsh-chatgpt-swic](https://github.com/calisweetleaf/dsh-chatgpt-swic)（1 star，0 forks，2026-11-11） |
+| 最新发布 | [v2.0.2](https://github.com/calisweetleaf/dsh-siwc-native/releases/tag/v2.0.2)；2.1.0 是已就绪的后续版本，尚未打 tag |
+| npm | [dsh-chatgpt-siwc](https://www.npmjs.com/package/dsh-chatgpt-siwc)——latest 为 2.0.2，它以 2.0.x 标签发布 rc.5 源码，**不包含**引擎线；2.1.0 包含 |
+| 仓库 | [calisweetleaf/dsh-siwc-native](https://github.com/calisweetleaf/dsh-siwc-native) |
 
 ## 目录
 
@@ -80,7 +80,7 @@ flowchart LR
 
 ### 核心思想
 
-序列化器用**省略**来强制执行套餐用量契约：请求只携带套餐路由允许的东西，路由禁止的任何东西都不会被发出——不是清洗，不是给默认值，就是不存在。在此之上，三种机制让缓存从碰运气变成确定性的：
+核心线上协议构建器（`siwc-core`）用**省略**来强制执行套餐用量契约：请求只携带套餐路由允许的东西，路由禁止的任何东西都不会被发出——不是清洗，不是给默认值，就是不存在。在此之上，三种机制让缓存从碰运气变成确定性的：
 
 ```text
 prompt_cache_key = sessionId                     （超过 64 字符时取 sha256）
@@ -101,6 +101,17 @@ instructions       = 只有开头的系统消息（后面的成为原位 develop
 
 ## 组件
 
+### 可移植引擎——`packages/siwc-core`
+
+- **用途：**插件中不含宿主的一半：语义请求 IR、稳定的流事件模型与 Responses SSE 翻译器、思考平滑器、错误/i18n 闭包、账户/store/oauth 类型契约、引擎客户端与账户会话，以及 Responses 线上协议构建器。
+- **位置：**`packages/siwc-core/src/`（以私有 workspace 包 `siwc-core` 发布，捆绑进插件 tarball）。
+- **输入 / 输出：**输入普通 TypeScript 值，输出普通 TypeScript 值。没有宿主类型，没有 Node 内置模块，没有 I/O。
+- **关键行为：**
+  - **零宿主导入、零 `node:*` 导入**，由 `tests/architecture.test.ts` 对照空白名单强制执行。
+  - 宿主**按引用**注入真实的平台机制（store/oauth 函数、`dsh-llm` 错误谓词、`node:crypto` 哈希器），而不是由核心重新实现它们。
+  - 无依赖的纯 TS SHA-256 默认实现与 `node:crypto` 字节一致（`tests/core-hasher.test.ts`），所以 `prompt_cache_key` 和重放键在不同运行时之间保持稳定。
+  - Golden fixture 钉住线上字节和流块（`tests/golden-capture.test.ts`，40 个 fixture），所以提取绝不改变模型看到的内容。
+
 ### 适配器——`src/adapter.ts`
 
 - **用途：**宿主 `LlmAdapter`：派发 Responses 请求，把 SSE 流翻译成宿主块。
@@ -110,6 +121,7 @@ instructions       = 只有开头的系统消息（后面的成为原位 develop
   - 有会话 id 时发与 `prompt_cache_key` 相等的 `session-id` 请求头；没有会话时不发（`tests/prompt-cache.test.ts`）。
   - 省略不可用的用量字段（条件展开）——宿主的流累加器会拒绝包含 `undefined` 的自有属性（`mapUsage`）。
   - 原样保留所选的推理力度；模型 / 力度组合不受支持时在上游失败，绝不悄悄降级。
+  - 用与流空闲看门狗相同的预算限定等待 HTTP 响应头的时间。响应头之前的失败是 `TIMEOUT`（具名，带预算）或 `TRANSPORT`，且**绝不重试**——一个从未返回响应头的 POST 可能已经花掉了套餐用量。401 是明确的拒绝，所以那一次强制刷新重试保留（`tests/admission-deadline.test.ts`）。
 
 ```ts
 ...(body.prompt_cache_key !== undefined ? { 'session-id': body.prompt_cache_key } : {}),
@@ -118,13 +130,13 @@ instructions       = 只有开头的系统消息（后面的成为原位 develop
 ### 序列化器——`src/serialize.ts`
 
 - **用途：**构造 `POST /v1/responses` 的请求体，用省略强制执行套餐契约。
-- **位置：**`src/serialize.ts`（`serializeRequest`、`promptCacheKey`、`replayKey`）
+- **位置：**`src/serialize.ts`（`serializeRequest`、`promptCacheKey`、`replayKey`），基于核心线上协议构建器 `siwc-core/core/wire/request`（`buildResponsesRequest`）
 - **输入 / 输出：**输入 `GenerateOptions` + `{ reasoningEffort?、reasoningSummary?、replayKey? }`，输出 `ResponsesRequest`。
 - **关键行为：**
   - 永远 `store: false`、`stream: true`。绝不发送 `max_output_tokens`、`temperature`、`top_p`、`prompt_cache_retention`、`truncation`、`metadata`、`user`。
   - 开头的系统消息成为 `instructions`；后面的成为原位 developer 消息。
   - 推理重放：力度不是 `none` 时请求 `include: ['reasoning.encrypted_content']`；已完成的推理项只在重放键匹配时才在工具调用前重新插入。
-  - 图片和文件输入在本地以 `UNSUPPORTED_CONTENT` 拒绝，绝不悄悄丢弃。
+  - 图片和文件输入仍在本地以 `UNSUPPORTED_CONTENT` 拒绝，绝不悄悄丢弃。核心已经能携带解析好的内联图片字节（`SiwcInlineImage` → 在其确切位置上的 `input_image` 内容部件）；宿主映射器尚未填充这些字节，所以 2.1.0 在线上协议仍是纯文本（`tests/core-image-carriage.test.ts`、`tests/unsupported-content.test.ts`）。
 
 ```ts
 serializeRequest(options, { reasoningEffort: 'high' })
@@ -187,17 +199,17 @@ dsh-chatgpt-siwc status --lang zh
 **从终端安装**（profile 必须放在 pnpm 参数之前）：
 
 ```bash
-dsh plugin --profile web add dsh-chatgpt-siwc            # npm（2.0.1——不含 rc.5 缓存修复）
-dsh plugin --profile web add ./dsh-chatgpt-siwc-<ver>.tgz  # 打包好的 tarball（rc.5 + session-id 补丁只有 tarball）
+dsh plugin --profile web add dsh-chatgpt-siwc              # npm（2.1.0 发布之前为 2.0.2）
+dsh plugin --profile web add ./dsh-chatgpt-siwc-2.1.0.tgz  # 打包好的 tarball（捆绑 siwc-core）
 ```
 
-安装打包好的 tarball 或 npm 包，不要装源码目录：已发布的 `lib/` 在宿主上不需要构建步骤。Node 模块路径上别处的旧副本（比如某个祖先 `node_modules` 里的旧软链接）可能会遮住已安装的版本；插件在启动时记录 `dsh-chatgpt-siwc <version> loaded from <path>`，`dsh-chatgpt-siwc doctor` 也会打印同样的信息，所以每次安装后都要检查。
+安装打包好的 tarball 或 npm 包，不要装源码目录：已发布的 `lib/` 在宿主上不需要构建步骤。`siwc-core` 是私有 workspace 包，**不在** npm 上，所以它通过 `bundleDependencies`（`node_modules/siwc-core`）随 tarball 一起发布；看不到它的安装会在导入时失败。Node 模块路径上别处的旧副本（比如某个祖先 `node_modules` 里的旧软链接）可能会遮住已安装的版本；插件在启动时记录 `dsh-chatgpt-siwc <version> loaded from <path>`，`dsh-chatgpt-siwc doctor` 也会打印同样的信息，所以每次安装后都要检查。
 
 开发安装：
 
 ```bash
-git clone https://github.com/calisweetleaf/dsh-chatgpt-swic.git
-cd dsh-chatgpt-swic
+git clone https://github.com/calisweetleaf/dsh-siwc-native.git
+cd dsh-siwc-native
 npm ci
 npm run typecheck
 npm test
@@ -207,7 +219,7 @@ npm test
 
 ```bash
 dsh-chatgpt-siwc doctor   # 应输出不含 token 的 JSON：已加载的构建、账户文件、注册、锁、端口
-npm pack --dry-run         # 0.2.1-rc.5 + session-id 补丁应为 97 个文件
+npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/siwc-core
 ```
 
 ## 使用
@@ -240,7 +252,7 @@ npm pack --dry-run         # 0.2.1-rc.5 + session-id 补丁应为 97 个文件
 | `apiBaseUrl` | `https://api.openai.com` | 只接受 `https://api.openai.com` 或本地回环宿主 | `src/index.ts`；`src/api-origin.ts` |
 | `reasoningEffort` | 未设置 | 设置后作为 Responses 的 `reasoning.effort` 发送；模型 / 力度组合不受支持时在上游失败 | `src/index.ts`；`src/serialize.ts`（`EFFORT_MAP` 原样保留所选力度） |
 | `storePath` | 宿主目录下的 `chatgpt-siwc/accounts.json` | 账户文件覆盖 | `src/index.ts`；`src/store.ts` |
-| `streamIdleTimeoutMs` | `120000` | Responses 流的字节空闲看门狗；接受心跳流量 | `src/index.ts`；`src/adapter.ts` |
+| `streamIdleTimeoutMs` | `300000` | Responses 流的字节空闲看门狗，同时也是等待 HTTP 响应头的同一预算；接受心跳流量 | `src/adapter.ts`（`streamIdleTimeoutSource`、`300_000` 回退值）；`src/index.ts` |
 
 配置字段是易变的：提交的改动无需重启即生效。人类可读 CLI 输出的语言不是配置键：`--lang zh|en`，否则按 `LC_ALL` → `LC_MESSAGES` → `LANG`（`zh_*` 选中文）。
 
@@ -250,12 +262,13 @@ npm pack --dry-run         # 0.2.1-rc.5 + session-id 补丁应为 97 个文件
 
 | 指标 | 数值 | 环境 | 复现 |
 | --- | --- | --- | --- |
-| 测试 | 301 / 301 通过，17 个文件 | 0.2.1-rc.5 + session-id 补丁，Node 24，本仓库 2026-11-10 的运行 | `npm ci && npm test` |
-| 类型检查 | 退出码 0（服务端 + 客户端） | 与上面同一轮运行 | `npm run typecheck` |
-| 打包 | 97 个文件 | 对 0.2.1-rc.5 + session-id 补丁运行 `npm pack --dry-run` | `npm pack --dry-run` |
-| CI | main `02013f2` 上成功，Node 22 + 24 | GitHub Actions，push 事件，2026-11-10T10:10:28Z，运行 `.github/workflows/ci.yml`（checkout → setup-node → `npm ci` → 类型检查 → `npm test` → `npm pack --dry-run`） | [Actions 运行记录](https://github.com/calisweetleaf/dsh-chatgpt-swic/actions) |
+| 测试 | 590 / 590 通过，33 个文件 | 分支 `release/2.1.0` 上的 2.1.0，Node 24.22.1，2026-12-02 本地运行 | `npm ci && npm test` |
+| 类型检查 | 退出码 0（核心 + 服务端 + 客户端） | 与上面同一轮运行 | `npm run typecheck` |
+| 打包 | 161 个文件，其中 68 个在 `node_modules/siwc-core` 下 | 对 2.1.0 运行 `npm pack`；打包后 311.1 kB，解包后 1.1 MB | `npm pack` |
+| 已安装 tarball 的导入 | 插件入口（43 个导出，`apply` 是函数）、浏览器 bundle 注册一行，且 `siwc-core`、`siwc-core/core/engine/client`、`siwc-core/core/wire/request`、`siwc-core/core/stream/translator`、`siwc-core/errors`、`siwc-core/hasher` 全部可导入 | 把打包好的 2.1.0 tgz 装进一个空目录，2026-12-02 | `npm install <tgz>` 后用 `node` 做导入探测 |
+| CI | main `02013f2` 上成功，Node 22 + 24 | GitHub Actions，push 事件，2026-11-10T10:10:28Z，运行 `.github/workflows/ci.yml`（checkout → setup-node → `npm ci` → 类型检查 → `npm test` → `npm pack --dry-run`） | [Actions 运行记录](https://github.com/calisweetleaf/dsh-siwc-native/actions) |
 | 提示缓存亲和性，独立基准 | 仅请求体 `prompt_cache_key`：6/6 次缓存为 0.00。加 `session_id` 请求头：6/6 次为 0.91–0.98，两个模型。一旦有了请求头，请求体键就没有可测量的差别 | Kogen Bench 回合 `chatgpt-session-cache-1`，在 ChatGPT 订阅 Responses 路由（`api.openai.com/v1/responses`）上的合成 8 轮对话——与本插件用的路由相同 | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
-| 本插件实时的提示缓存命中率 | **尚未测量** | rc.5 + session-id 补丁还没有跑过一次实时对话 | 安装 rc.5 tarball，跑一个会话，按请求读 `cached_tokens` |
+| 本插件实时的提示缓存命中率 | **尚未测量** | 2.1.0 树上还没有跑过一次实时对话；在线探针由操作者把关 | 安装 2.1.0 tarball，跑一个会话，按请求读 `cached_tokens` |
 | 选择器里的 Ultra | 原生力度选择器为 GPT-6.1 Terra 显示了 Ultra | 2026-11-09 的实时 DSH 界面检查 | v0.2.1-rc.3 发布说明（“the native picker showed Ultra for GPT-6.1 Terra”） |
 | 实时 Ultra 推理 | **未测试** | — | — |
 | 计划令牌接受 `include` + `prompt_cache_key` | **未验证** | 唯一证据：pi-ai 同时发这两个字段；`CONTEXT.md`（rc.5 一节）说如果 API 在首轮返回 400，先去掉 `include` | — |
@@ -325,7 +338,34 @@ promptCacheKey(sessionId: string): string  // 会话 id 原样；超过 64 字�
 replayKey(clientId: string, subject: string, model: string): string  // sha256([clientId, subject, model]).slice(0, 32)
 ```
 
-两个值都不含 token 或邮箱。定义在 `src/serialize.ts`。
+两个值都不含 token 或邮箱。定义在 `src/serialize.ts`；哈希本身来自 `siwc-core/hasher`（可移植 SHA-256，或宿主注入的 `node:crypto`）。
+
+### 可移植核心导出（`siwc-core`）
+
+引擎可以按自己的子路径单独导入。它被捆绑在插件内部，所以这些子路径从已安装的包内部解析，而不是从使用者的根目录解析。
+
+```ts
+import { SiwcClient } from 'siwc-core/core/engine/client'
+import { buildResponsesRequest } from 'siwc-core/core/wire/request'
+import { ResponsesTranslator } from 'siwc-core/core/stream/translator'
+import { SiwcError, localizeError } from 'siwc-core/errors'
+import { setHasher } from 'siwc-core/hasher'
+```
+
+| 子路径 | 内容 |
+| --- | --- |
+| `siwc-core` | Barrel：公开的引擎接口（53 个运行时导出） |
+| `siwc-core/core/ir` | 语义请求 IR（`SiwcInputPart`、`SiwcInlineImage`、assistant 部件）——仅类型 |
+| `siwc-core/core/wire/request` | `buildResponsesRequest`：IR → `POST /v1/responses` 请求体，用省略强制执行套餐契约 |
+| `siwc-core/core/stream/translator` | `ResponsesTranslator`：Responses SSE → 稳定的流事件 |
+| `siwc-core/core/stream/events` | 稳定的流事件模型 |
+| `siwc-core/core/engine/client` | `SiwcClient`：准入、认证重试、请求初始化构造、用量记账 |
+| `siwc-core/core/account/session` | 账户会话辅助函数 |
+| `siwc-core/thinking` | 思考平滑器 |
+| `siwc-core/errors`、`siwc-core/i18n`、`siwc-core/locales/errors` | 错误/i18n 闭包（`SiwcError`、`localizeError`、`localizeMessage`、`formatMessage`） |
+| `siwc-core/constants` | 签发方、回退端点、目录 TTL、agent 名字提示 |
+| `siwc-core/account-types`、`siwc-core/store-types`、`siwc-core/oauth-types` | 与宿主无关的契约类型 |
+| `siwc-core/hasher` | `setHasher` 与可移植 SHA-256 默认实现 |
 
 ## 状态与路线图
 
@@ -334,13 +374,16 @@ replayKey(clientId: string, subject: string, model: string): string  // sha256([
 | SIWC 登录（动态注册、PKCE、JWKS、刷新） | 可用 | 操作者报告 + `tests/oauth.test.ts`、`tests/login-recovery.test.ts`；实时登录是操作者步骤，绝不是自动化测试 |
 | 模型发现（实时 `/v1/models`，按账户缓存） | 可用 | `src/oauth.ts`（`fetchModels`）；`tests/oauth.test.ts` |
 | 选择器里的按模型力度 | 可用 | 原生选择器为 GPT-6.1 Terra 显示了 Ultra（v0.2.1-rc.3 发布说明） |
-| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：301/301 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
+| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：590/590 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返，以及钉住线上字节的 40 个 golden fixture。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
+| 可移植核心提取（`siwc-core`） | 可用 | 零宿主和 `node:*` 导入，由 `tests/architecture.test.ts` 强制执行；捆绑进 tarball，并在安装后做了导入验证 |
+| 响应头前准入截止 | 可用 | 从已发布的 2.0.0 移植（2.0.2 曾回退）；`tests/admission-deadline.test.ts`（8 个测试） |
 | 实时 Ultra 推理 | 未测试 | — |
 | 网页 profile 上的账户登录 | 未完成 | 2026-11-10 的最新截图里卡片仍显示 未连接 |
-| rc.5 修复的 npm 发布 | 计划中 | npm 最新版 2.0.1（2026-11-10 11:02 UTC）的键未哈希，没有 in-history 处理，没有推理重放 |
-| 仓库改名 `swic` → `siwc` | 计划中 | `package.json` 的 repository/bugs 指向 `github.com/calisweetleaf/dsh-chatgpt-siwc`，返回 404；仓库仍是 `dsh-chatgpt-swic` |
+| 2.1.0 的 npm 发布 | 已就绪，由操作者把关 | 分支 `release/2.1.0` 已在本地通过门禁，未推送；npm latest 仍是 2.0.2。发布、推送和打 tag 是操作者的步骤 |
+| 仓库改名 `swic` → `siwc` | 已完成 | 规范仓库是 `calisweetleaf/dsh-siwc-native`；`package.json` 的 homepage/repository/bugs 和 `tests/package-metadata.test.ts` 都指向它 |
 | 注册表收录（dsh.pub、dsh-plugin.com、dsh.so、awesome 列表） | 计划中 | 截至 2026-11-10 未在任何地方收录；工作区里已有发现包草稿 |
-| 图片 / 文件输入、托管工具 | 不计划 | 按设计在本地拒绝（`UNSUPPORTED_CONTENT`）；托管工具在套餐路由上不受支持 |
+| 图片 / 文件输入 | 2.1.0 为纯文本 | 核心已能把解析好的内联图片字节渲染为 `input_image`；宿主映射器仍把附件投影为文本，所以不会发送任何二进制内容。对裸引用、文件、以及工具结果内附件的拒绝不变（`UNSUPPORTED_CONTENT`） |
+| 托管工具 | 不计划 | 在套餐路由上不受支持 |
 
 已知限制：
 
@@ -348,18 +391,20 @@ replayKey(clientId: string, subject: string, model: string): string  // sha256([
 - 完整工具 schema 每次请求都会重新发送，宿主循环每次请求还会注入上下文（time-context、runtime-context、技能目录）。如果其中任何东西落在已缓存前缀里，命中率都会下降，适配器做什么都没用——决定性的测试是把同一轮里的两个连续请求做字节对比，尚未在实时环境跑过。
 - 推理项发送时不带 `id`（见 `CONTEXT.md` rc.5 一节）。
 - 持有 `accounts.json.lock` 的进程被杀死后会留下孤儿锁，阻塞写者，直到手动删除（dsh-atomic-write 策略；`CONTEXT.md` 安全一节）。
-- 仓库上有两个中等的 Dependabot 告警（具体是哪些依赖尚未核查）。
+- `npm install` 在开发依赖树里报告 5 个高危告警（2026-12-02）；具体是哪些包尚未核查，它们都不是已发布插件的运行时依赖（`eventsource-parser`、`zod`、捆绑的 `siwc-core`）。
+- `src/index.ts` 里 `streamIdleTimeoutMs` 的文档注释仍写着“默认 120 秒”；实际强制的回退值是 `src/adapter.ts` 里的 `300_000`。注释过时了，行为没有。
 
 下一步：
 
-- 把 rc.5 + session-id 补丁的 tarball 装进 DSH，跑第一次实时对话（目标：现在）。如果首轮返回 400，先去掉 `include`。
+- 操作者：合并 `release/2.1.0`，推送，推送 wiki，`npm publish`，打 tag `v2.1.0`。
+- 把已发布的 2.1.0 装进 DSH，跑第一次实时对话（由操作者把关）。如果首轮返回 400，先去掉 `include`。
 - 在一个会话里按请求测量 `cached_tokens`；把同一轮里的两个连续请求做字节对比（目标：第一次实时会话）。
-- 发布 rc.5 这条线，把仓库从 `swic` 改名为 `siwc`（目标：第一次实时会话证明缓存之后）。
-- 注册表收录和双语发布说明（目标：发布之后）。
+- 在宿主映射器里填充内联图片字节，让核心的 `input_image` 携带能力可以从宿主触达（目标：第一次实时会话之后）。
+- 注册表收录（目标：发布之后，由操作者把关）。
 
 ## 参与贡献
 
-1. 先读 `AGENTS.md`——它是工作路由器（工作道、归属、硬边界、验证）。注意它的头部状态截至 2026-11-11 已过时（它写的是 0.1.0 版、HEAD `9c8c7d6`、没有观测到托管 CI 运行）；实时状态以本页和 `CONTEXT.md` 为准。如果路由器与实时代码或测试冲突，以代码为准，并把差异写进工作报告。
+1. 先读 `AGENTS.md`——它是工作路由器（工作道、归属、硬边界、验证）。它归操作者所有。如果路由器与实时代码或测试冲突，以代码为准，并把差异写进工作报告。
 2. 改行为之前先读 `CONTEXT.md`，了解最新简明状态。
 3. 从 `main` 分支。仓库里没有强制的分支命名约定。
 4. 推送前跑门禁——每次 pull request 和每次 `main` 推送，CI 都会在 Node 22 和 24 上跑同样的四项（`.github/workflows/ci.yml`）：
@@ -383,19 +428,21 @@ npm pack --dry-run
 
 ## 更新日志
 
-仓库里没有 `CHANGELOG.md`；完整历史见 [GitHub 发布页](https://github.com/calisweetleaf/dsh-chatgpt-swic/releases)。
+按阶段分组的 2.1.0 条目见 [CHANGELOG.md](../CHANGELOG.md)；完整历史见 [GitHub 发布页](https://github.com/calisweetleaf/dsh-siwc-native/releases)。
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
-| 0.2.1-rc.5 + session-id 补丁 | 2026-11-10 | 提示缓存 + 推理重放 + `session-id` 请求头；301/301 测试；仅 tarball，未推送或发布 |
-| 2.0.1（npm） | 2026-11-10 | 发布到 npm；**不包含** rc.5 缓存修复 |
-| 2.0.0（npm） | 2026-11-10 | 发布到 npm |
+| 2.1.0 | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、在线探针，以及不含宿主的 `siwc-core` 提取（捆绑）。从 2.0.0 移植了响应头前准入截止。590/590 测试，33 个文件；161 个文件的 tarball |
+| 2.0.2（npm） | 2026-11-11 | 2.0.x 标签上的缓存亲和性与推理修复；回退了 2.0.0 的适配器/locale 新增 |
+| 2.0.1（npm） | 2026-11-10 | 发布到 npm；**不包含** rc.5 引擎线 |
+| 2.0.0（npm） | 2026-11-10 | 发布到 npm；新增响应头前截止和双语提供方消息（两者都在 2.0.2 回退） |
+| 0.2.1-rc.5 + session-id 补丁 | 2026-11-10 | 提示缓存 + 推理重放 + `session-id` 请求头；301/301 测试；2.1.0 所基于的引擎线 |
 | v0.2.1-rc.3 | 2026-11-09 | 详情面板打包修复（`meta.detail` 改为文件路径）；原生选择器为 GPT-6.1 Terra 显示了 Ultra；实时 Ultra 推理未测试 |
 | v1.0.0 | 2026-11-08 | 正式公开版 |
 
 ## 许可与引用
 
-按 MIT 许可。见 [LICENSE](https://github.com/calisweetleaf/dsh-chatgpt-swic/blob/main/LICENSE)。
+按 MIT 许可。见 [LICENSE](https://github.com/calisweetleaf/dsh-siwc-native/blob/main/LICENSE)。
 
 目前没有 `CITATION.cff`，也没有 DOI，所以直接引用仓库：
 
@@ -403,9 +450,9 @@ npm pack --dry-run
 @software{dsh-chatgpt-siwc,
   author  = {calisweetleaf},
   title   = {dsh-chatgpt-siwc},
-  version = {0.2.1-rc.5},
+  version = {2.1.0},
   year    = {2026},
-  url     = {https://github.com/calisweetleaf/dsh-chatgpt-swic}
+  url     = {https://github.com/calisweetleaf/dsh-siwc-native}
 }
 ```
 
@@ -427,7 +474,10 @@ npm pack --dry-run
 | Doctor | `dsh-chatgpt-siwc doctor` 命令：不含 token 的 JSON 诊断，检查已加载的构建 |
 | 推理力度 | 推理力度级别（`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，声明时还有 `ultra`），取自模型的目录条目 |
 | 提供方路由 | 插件在 DSH 里注册的 LLM 路由 id（`siwc-dsh-core`） |
+| `siwc-core` | 存放不含宿主引擎的私有 workspace 包；捆绑进插件 tarball，绝不单独发布到 npm |
+| `bundleDependencies` | 把一个依赖的已安装目录树随 tarball 一起发布的 npm 字段，让私有包无需注册表条目也能解析 |
+| Golden fixture | 钉住的线上请求体或流块快照；如果提取改变了模型看到的内容，构建就会失败 |
 
 ---
 
-<sub>事实核对自提交 `02013f245d5b8395ac5164ca4d4e9f57932317ac`（2026-11-11），以及对 `siwc-rc5-session-id.zip`（md5 `c82d2197bad82455dd0e4c45193b6b8a`）验证的 0.2.1-rc.5 + session-id 补丁。英文原文：[English](WIKI.md)。</sub>
+<sub>事实于 2026-12-02 对照 `main` 的 `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` 和 `release/2.1.0` 工作树核对（Node 24.22.1）：类型检查退出码 0，590/590 测试、33 个文件，`npm pack` 161 个文件并捆绑 `node_modules/siwc-core`，tarball 已安装并导入。英文原文：[English](WIKI.md)。</sub>

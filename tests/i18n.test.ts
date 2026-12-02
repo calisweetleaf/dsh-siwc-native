@@ -9,10 +9,10 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MANAGE_USAGE_URL } from '../src/constants.ts'
-import { describeSubscriptionError, errorText, localizeError, localizeMessage, SiwcError, subscriptionErrorKey } from '../src/errors.ts'
-import { formatMessage, htmlLang, localeFromAcceptLanguage, localeFromEnv } from '../src/i18n.ts'
-import { errorEn, errorZh, matchErrorMessage } from '../src/locales/errors.ts'
+import { MANAGE_USAGE_URL } from 'siwc-core/constants'
+import { describeSubscriptionError, errorText, localizeError, localizeMessage, SiwcError, subscriptionErrorKey } from 'siwc-core/errors'
+import { formatMessage, htmlLang, localeFromAcceptLanguage, localeFromEnv } from 'siwc-core/i18n'
+import { errorEn, errorZh, matchErrorMessage } from 'siwc-core/locales/errors'
 import { pageEn, pageZh } from '../src/locales/pages.ts'
 import { cliEn, cliZh, localizeReporterLine, reporterEn, reporterZh, resolveCliLanguage, usageLines } from '../src/locales/cli.ts'
 import { cardEn, cardZh, en as cardDictEn, errorLocaleKey, zh as cardDictZh } from '../src/client/locales.ts'
@@ -75,7 +75,10 @@ describe('the English error templates reproduce the strings other modules mint',
     'planUsageLimitExceeded', 'planUsageUnavailable', 'planNotEntitled', 'planNotGranted',
     'planRefused', 'planRefusedWithDetail', 'planRequestFailed', 'loginInProgressShort', 'accountRequestFailed',
   ])
-  const srcRoot = resolve(import.meta.dirname, '../src')
+  const srcRoots = [
+    resolve(import.meta.dirname, '../src'),
+    resolve(import.meta.dirname, '../packages/siwc-core/src'),
+  ]
   const files: string[] = []
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir)) {
@@ -83,13 +86,13 @@ describe('the English error templates reproduce the strings other modules mint',
       if (statSync(path).isDirectory()) { if (entry !== 'locales') walk(path) } else if (/\.tsx?$/u.test(entry)) files.push(path)
     }
   }
-  walk(srcRoot)
+  for (const srcRoot of srcRoots) walk(srcRoot)
   const source = files.map(file => readFileSync(file, 'utf8')).join('\n').replace(/\\'/gu, "'")
   for (const [key, template] of Object.entries(errorEn)) {
     if (dictionaryNative.has(key)) continue
     it(key, () => {
       for (const segment of template.split(/\{\w+\}/u).filter(part => part.length >= 4)) {
-        expect(source.includes(segment), `"${segment}" no longer appears in src/ — update src/locales/errors.ts`).toBe(true)
+        expect(source.includes(segment), `"${segment}" no longer appears in host src/ or packages/siwc-core/src/ — update the error dictionary`).toBe(true)
       }
     })
   }

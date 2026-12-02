@@ -1,0 +1,50 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "text"
+    },
+    {
+      "type": "text-delta",
+      "index": 0,
+      "text": "Hel"
+    },
+    {
+      "type": "text-delta",
+      "index": 0,
+      "text": "lo"
+    },
+    {
+      "type": "block-end",
+      "index": 0,
+      "block": {
+        "type": "text",
+        "text": "Hello"
+      }
+    },
+    {
+      "type": "usage",
+      "usage": {
+        "inputTokens": 80,
+        "outputTokens": 50,
+        "totalTokens": 150,
+        "cacheReadTokens": 20,
+        "reasoningTokens": 30
+      }
+    },
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "stop"
+      }
+    }
+  ]
+}

@@ -16,71 +16,24 @@
  *
  * @module dsh-chatgpt-siwc/store
  */
+import { type VaultPlatform } from './platform-dsh.ts';
+import type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types';
 /**
  * How long a writer waits for the accounts-file lock. The longest legitimate
- * hold is a refresh: one token-endpoint round trip bounded by
- * `HTTP_TIMEOUT_MS`, plus file I/O.
+ * hold is a refresh: one token-endpoint round trip plus ID-token re-verification
+ * (a JWKS fetch on a cache miss), each bounded by `HTTP_TIMEOUT_MS`, plus file I/O.
  */
 export declare const STORE_LOCK_WAIT_MS: number;
-/** One ChatGPT account's registration + credential record (official record shape). */
-export interface AccountRecord {
-    email?: string;
-    name?: string;
-    picture?: string;
-    issuer: string;
-    /** Validated ID-token subject; the account identity (with client_id). */
-    subject: string;
-    /** The issued `oaiapp_…` client id from the registration callback. */
-    client_id: string;
-    ext_agent_host_id: string;
-    id_token?: string;
-    access_token?: string;
-    refresh_token?: string;
-    token_type?: string;
-    /** Access-token lifetime in seconds, as issued. */
-    expires_in?: number;
-    /** Absolute access-token expiry (epoch ms), computed at save time. */
-    expires_at?: number;
-    /** Granted scopes from the latest token response. */
-    scopes: string[];
-    /** UTC timestamp of the latest token response. */
-    saved_at: string;
-    /** Last model catalog this account returned (slug + display name), for offline pickers. */
-    models?: CatalogModel[];
-    modelsEndpoint?: string;
-}
-/** The accounts document. */
-export interface AccountsDocument {
-    version: 1;
-    /** Client id of the account new requests use. */
-    activeClientId?: string;
-    /** Whether the one-time first-sign-in welcome has been shown. */
-    welcomed?: boolean;
-    accounts: Record<string, AccountRecord>;
-}
-/** Token fields replaced together on exchange/refresh (rotation is atomic). */
-export interface TokenSet {
-    access_token: string;
-    refresh_token?: string;
-    id_token?: string;
-    token_type?: string;
-    expires_in?: number;
-    scope?: string;
-}
 /** Default location of the accounts document. */
 export declare function defaultStorePath(): string;
 /** Split a space-separated scope string into a list. */
 export declare function parseScopes(scope: string | undefined): string[];
-export interface CatalogModel {
-    slug: string;
-    displayName: string;
-    reasoningEfforts?: string[];
-    defaultReasoningEffort?: string;
-    supportsReasoningSummary?: boolean;
-}
-export declare class AccountsStore {
+export type { UsageTotals } from 'siwc-core/account-types';
+export type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types';
+export declare class AccountsStore implements SiwcAccountsStore {
     readonly path: string;
-    constructor(path?: string);
+    readonly platform: VaultPlatform;
+    constructor(path?: string, platform?: VaultPlatform);
     /** The sibling file holding this host's stable id. */
     get hostPath(): string;
     private ensureDir;
@@ -98,9 +51,9 @@ export declare class AccountsStore {
      * stored document exactly as it was.
      *
      * Every writer of this file waits up to {@link STORE_LOCK_WAIT_MS}, which
-     * exceeds the longest legitimate hold (one control-plane round trip bounded
-     * by `HTTP_TIMEOUT_MS`), so a contender waits out a refresh instead of
-     * failing while it is in flight.
+     * exceeds the longest legitimate hold (a token exchange plus ID-token
+     * re-verification, each bounded by `HTTP_TIMEOUT_MS`), so a contender waits
+     * out a refresh instead of failing while it is in flight.
      */
     transact<T>(fn: (doc: AccountsDocument) => Promise<{
         value: T;
@@ -152,9 +105,25 @@ export declare class AccountsStore {
     remove(clientId: string): Promise<void>;
     /** Choose which registered account new requests use. */
     setActive(clientId: string): Promise<void>;
-    /** Cache one account's model catalog for offline pickers. */
-    saveModels(identity: Pick<AccountRecord, 'client_id' | 'subject'>, endpoint: string, models: CatalogModel[]): Promise<void>;
+    /** Cache one account's model catalog for offline pickers, with freshness metadata. */
+    saveModels(identity: Pick<AccountRecord, 'client_id' | 'subject'>, endpoint: string, models: CatalogModel[], meta?: {
+        fetchedAt?: number;
+        etag?: string;
+    }): Promise<void>;
+    /** Accumulate one response's provider-reported usage into the account's local spend meter. */
+    recordUsage(identity: Pick<AccountRecord, 'client_id' | 'subject'>, usage: {
+        inputTokens?: number;
+        outputTokens?: number;
+        cacheReadTokens?: number;
+        reasoningTokens?: number;
+    }): Promise<void>;
 }
+/**
+ * Normalize the wire `earliest_refresh_at` to epoch ms. The issuer may send
+ * epoch seconds (a number) or an ISO date (a string); absent or unparseable
+ * values yield `undefined` (no pacing constraint).
+ */
+export declare function normalizeEarliestRefresh(value: number | string | undefined): number | undefined;
 /** Apply one token response onto a record, computing the absolute expiry. */
 export declare function applyTokens(account: AccountRecord, tokens: TokenSet): void;
 /** Drop one record's token set, keeping its registration and identity. */

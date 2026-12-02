@@ -6,7 +6,7 @@
  * @module dsh-chatgpt-siwc/locales/cli
  */
 
-import { asLocale, compileMatcher, formatMessage, localeFromEnv, type Dictionaries, type Locale, type MessageParams } from '../i18n.ts'
+import { asLocale, compileMatcher, formatMessage, localeFromEnv, type Dictionaries, type Locale, type MessageParams } from 'siwc-core/i18n'
 
 export const cliEn = {
   loginPlanGranted: 'plan usage: granted — this account can serve model calls.',

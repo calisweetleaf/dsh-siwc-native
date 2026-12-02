@@ -1,0 +1,253 @@
+# Changelog
+
+**English** | [简体中文](CHANGELOG.zh-CN.md)
+
+All notable changes to `dsh-chatgpt-siwc`. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 2.1.0 — 2026-12-02
+
+2.1.0 is the first published release built from the `0.2.1-rc.5` engine line.
+The `2.0.x` releases on npm shipped the rc.5 *source* under a 2.0 label; the
+engine work below (35 patches) had never been published. This release ports that
+finished tree onto `main`, extracts the host-free engine into a bundled
+`siwc-core` package, and adds the one reliability behaviour from 2.0.0 that
+2.0.2 had reverted.
+
+Grouped by the phase the work landed in. Every claim carries a pointer.
+
+### Reliability
+
+- **Prompt-cache affinity is sent on the header, not just the body.** The
+  `session-id` request header carries the same value as `prompt_cache_key`,
+  because the backend pins cache affinity on the header
+  (`packages/siwc-core/src/core/engine/client.ts`, `buildRequestInit`;
+  `tests/prompt-cache.test.ts`).
+- **The system prompt stops rewriting itself mid-conversation.**
+  `systemPromptUpdate: 'in-history'`; only leading system messages become
+  `instructions`, later ones stay in place as developer items
+  (`src/adapter.ts`, `src/serialize.ts`; `tests/prompt-cache.test.ts`).
+- **Encrypted reasoning is replayed instead of re-reasoned.**
+  `include: ['reasoning.encrypted_content']` when effort is not `none`;
+  completed reasoning items are re-inserted before their tool calls only when
+  the replay key (account + model) matches (`src/serialize.ts`;
+  `tests/prompt-cache.test.ts`).
+- **Provider context-overflow failures map to the canonical host code**
+  `CONTEXT_WINDOW_EXCEEDED` at admission, mid-stream, and from in-band wording
+  (`tests/reliability.test.ts`).
+- **A configured default effort the model does not support is omitted** rather
+  than silently downgraded; an explicit per-request effort stays strict
+  (`tests/reliability.test.ts`).
+- **Stream idle watchdog** with a `300_000` ms fallback, honoring an explicit
+  `streamIdleTimeoutMs` override and accepting heartbeat traffic
+  (`src/adapter.ts`, `src/sse.ts`; `tests/reliability.test.ts`, `tests/sse.test.ts`).
+- **Retry policy and retryable-code classification.** 5xx/408 map to retryable
+  `SERVER`; a gated refresh surfaces `SERVER` with a `providerRetryAfterMs`
+  hint; other statuses keep the canonical `HTTP_<status>` form
+  (`src/adapter.ts`; `tests/reliability.test.ts`).
+- **Prefix-cache fingerprint logger.** A stable fingerprint of the cached
+  prefix plus the provider's reported `cached_tokens`, so a cache miss is
+  observable instead of inferred (`src/prefix-fingerprint.ts`;
+  `tests/prefix-fingerprint.test.ts`, 20 tests).
+- **Pre-header admission deadline** (ported from published 2.0.0, which 2.0.2
+  reverted). The wait for HTTP headers is bounded by the same budget as the
+  idle watchdog. A pre-header failure is `TIMEOUT` (named, with the budget in
+  ms) or `TRANSPORT`, and is **never retried** — a POST that never returned
+  headers may already have spent plan usage. The one forced-refresh retry after
+  a definite 401 stays. A 2xx with no body is now `MALFORMED_RESPONSE` instead
+  of being routed through the non-2xx admission classifier, and an abort that
+  reaches the stream read as a socket rejection finishes `ABORTED` instead of
+  `TRANSPORT` (`src/adapter.ts`; `tests/admission-deadline.test.ts`, 8 tests).
+
+### Auth hardening
+
+- **Callback state and argv hardening** on the loopback sign-in path
+  (`src/oauth.ts`; `tests/oauth.test.ts`, `tests/security.test.ts`).
+- **The ID token is re-verified on refresh**, not only at first sign-in
+  (`src/jwt.ts`, `src/oauth.ts`; `tests/jwt.test.ts`, `tests/oauth.test.ts`).
+- **Terminal refresh codes end the retry loop.** `invalid_grant`,
+  `invalid_token`, `invalid_refresh_token`, `token_expired`,
+  `refresh_token_expired`, `refresh_token_invalidated`, `refresh_token_reused`
+  require re-authentication rather than another exchange
+  (`packages/siwc-core/src/errors.ts`, `REAUTHENTICATION_CODES` /
+  `requiresReauthentication`; `tests/oauth.test.ts`).
+- **`earliestRefreshAt` gating** prevents a refresh storm against a gated
+  endpoint (`src/oauth.ts`; `tests/oauth.test.ts`).
+- **A rotating refresh token is exchanged exactly once** across in-process
+  callers, separate store instances, and separate OS processes; a failed
+  exchange leaves the stored set intact (`src/store.ts`, `src/oauth.ts`;
+  `tests/security.test.ts`, including a real cross-process test).
+- **Token origin allow-list.** The bearer token only ever travels to
+  `https://api.openai.com` or an exact loopback host; look-alike suffixes,
+  userinfo tricks, trailing dots, non-default ports, plaintext to the public
+  origin, and the Codex backend are all rejected with `INVALID_CONFIG`
+  (`src/api-origin.ts`; `tests/security.test.ts`, 57 tests).
+- **Plan usage is a grant, not an identity.** The granted
+  `chatgpt.tokens.use.direct` scope is the usage gate; sign-in alone enables
+  nothing (`src/oauth.ts`, `src/store.ts`).
+- **Vault platform injection** keeps credential storage on the host's own
+  platform mechanism (`src/platform-dsh.ts`; `tests/vault-platform.test.ts`).
+
+### Model catalog
+
+- **Live discovery, no static list.** `GET /v1/models` per account, cached
+  locally with an offline fallback; efforts come from the catalog entry and
+  are never invented (`src/oauth.ts`, `src/index.ts`; `tests/oauth.test.ts`).
+- **Catalog TTL, ETag, and freshness** (`CATALOG_TTL_MS = 5 * 60 * 1000`), so a
+  stale index is revalidated instead of trusted
+  (`packages/siwc-core/src/constants.ts`, `src/oauth.ts`; `tests/oauth.test.ts`).
+- **Raw catalog rows are retained** for capacity and visibility decisions
+  (`src/oauth.ts`; `tests/oauth.test.ts`).
+- **Per-model overrides** for context window and advertised efforts
+  (`src/index.ts`, `modelOverrides`; `tests/plugin.test.ts`).
+- **Quota, empty-response, and medium classification** map provider wording to
+  the host taxonomy (`QUOTA`, `RATE_LIMIT`, `SERVER`) without guessing
+  (`src/adapter.ts`; `tests/reliability.test.ts`).
+
+### UX
+
+- **Thinking smoother** — reasoning deltas are smoothed for display without
+  altering the underlying content (`packages/siwc-core/src/thinking.ts`;
+  `tests/thinking.test.ts`, 14 tests).
+- **Local spend meter** — per-account usage totals (requests, input, cache
+  read, output, reasoning tokens) kept locally, never sent anywhere
+  (`packages/siwc-core/src/account-types.ts`, `UsageTotals`;
+  `tests/account-controller.test.ts`).
+- **Settings card and account panel** render recognized attempt failures in
+  the current locale with a retry, and wait for a pending sign-in start to
+  cancel before unmounting (`src/client/`; `tests/card-form.test.ts`,
+  `tests/account-panel.test.ts`, `tests/release-boundaries.test.ts`).
+- **Bilingual CLI and doctor output** — `--lang zh|en`, else
+  `LC_ALL` → `LC_MESSAGES` → `LANG` (`src/i18n.ts` relocated to
+  `packages/siwc-core/src/i18n.ts`; `tests/i18n.test.ts`, 123 tests).
+- **Attachment projection is host policy.** Image and file blocks are
+  projected to text by the host mapper, and the refusal for anything the route
+  cannot carry stays explicit (`src/serialize.ts`;
+  `tests/unsupported-content.test.ts`).
+
+### Live probe
+
+- **Operator-gated wire probe** (`src/probe.ts`, `scripts/probe-wire.mjs`;
+  `tests/probe.test.ts`, 19 tests). Captures response headers and unknown SSE
+  events raw and redacted. **The probe is excluded from the published
+  tarball** (`package.json` `files` negations, enforced by
+  `tests/package-metadata.test.ts`), and no live run has been performed — that
+  requires the operator present and an explicit go.
+
+### Core extraction (`siwc-core`)
+
+The engine is now a separate workspace package, `packages/siwc-core`, with
+**zero host imports and zero `node:*` imports**. The host shell wires the real
+platform mechanisms in **by reference** rather than the core reimplementing
+them.
+
+- **Import-boundary test** with an empty core allowlist and a named,
+  shrink-only host allowlist (`tests/architecture.test.ts`,
+  `tests/architecture-walker.ts`).
+- **Golden fixtures** pin the wire bytes and stream chunks — 40 fixtures, all
+  byte-identical across the extraction (`tests/golden-capture.test.ts`).
+- **Semantic request IR** (`core/ir.ts`) and the **Responses wire builder**
+  (`core/wire/request.ts`, `buildResponsesRequest`) — the plan contract is
+  enforced by omission in one place.
+- **Stable stream-event model** (`core/stream/events.ts`) and the
+  **Responses SSE translator** (`core/stream/translator.ts`).
+- **Engine client** (`core/engine/client.ts`, `SiwcClient`) and **account
+  session** (`core/account/session.ts`).
+- **Error/i18n closure** (`errors.ts`, `i18n.ts`, `locales/errors.ts`) and the
+  **account/store/oauth contract types** moved out of the host shell; the host
+  copies were deleted, not shimmed.
+- **Portable hasher** (`hasher.ts`): a dependency-free pure-TS SHA-256 that is
+  byte-identical to `node:crypto`, injectable via `setHasher`
+  (`tests/core-hasher.test.ts`).
+- **Inline image carriage in the core.** `SiwcInlineImage`
+  (`{ mediaType, base64 }`) renders to an `input_image` content part in its
+  exact position among text and tool outputs. The refusal guard *narrows*
+  rather than disappearing: a bare image reference, a file part, an attachment
+  inside a tool result, and an attachment on a `tool` item are all still
+  refused with the same code and message. The core does no I/O and holds no
+  store (`tests/core-image-carriage.test.ts`, 16 tests). **The host mapper does
+  not yet hydrate these bytes, so 2.1.0 remains text-only on the wire.**
+
+### Packaging and release
+
+- **Version 2.1.0.** npm `latest` is 2.0.2, so a lower version could not
+  publish as `latest`.
+- **`siwc-core` is bundled.** It is a private workspace package and is not on
+  npm, so `bundleDependencies: ["siwc-core"]` ships `node_modules/siwc-core`
+  inside the tarball; without it every install would fail at import time
+  (enforced by `tests/package-metadata.test.ts`).
+- **Canonical repository URLs.** `homepage`, `repository`, and `bugs` now point
+  at `calisweetleaf/dsh-siwc-native` (they previously pointed at the misspelled
+  `dsh-chatgpt-swic`). The package name and `bin` are unchanged.
+- **Release boundary enforced by test.** No private laboratory path, edit
+  journal, archive, or patch directory in the shipped tree
+  (`tests/release-artifact.test.ts`).
+- **`engines` unchanged**: Node `^22.19.0 || >=24.0.0`, DSH
+  `>=0.2.2-rc.1 <0.3.0`.
+
+### Docs
+
+- README, `docs/DETAIL*`, `docs/WIKI*`, and this changelog are paired EN /
+  zh-CN with matching section structure.
+- The GitHub wiki (`dsh-siwc-native.wiki.git`) carries paired pages for Home,
+  Install, Sign-in, Models & Overrides, Caching, Troubleshooting, and
+  Changelog.
+
+### Verified
+
+Local run on branch `release/2.1.0`, Node 24.22.1, 2026-12-02:
+
+| Gate | Result |
+| --- | --- |
+| `npm ci` | exit 0 |
+| `npm run typecheck` | exit 0 (core + server + client) |
+| `npm test` | 590 / 590 pass, 33 files |
+| `npm pack` | 161 files, 68 under `node_modules/siwc-core`; no probe |
+| Installed-tarball import | plugin entry, browser bundle, and six `siwc-core` subpaths all import |
+| `npm publish --dry-run` | exit 0 |
+
+### Known limits and open items
+
+- **Image and file input is still text-only on the wire.** The core can carry
+  resolved inline image bytes; the host mapper does not yet hydrate them.
+- **The live cache probe has not been run.** The prompt-cache hit rate of this
+  plugin is unmeasured; the independent Kogen bench evidence is cited in
+  `docs/WIKI.md` and is not a measurement of this build.
+- **The package name still carries the ChatGPT mark** (`dsh-chatgpt-siwc`).
+  Renaming it is a separate, operator-gated decision; it is unchanged here.
+- `store: false` means the full history is re-sent every request; the cache is
+  what makes that affordable.
+- The `streamIdleTimeoutMs` doc comment in `src/index.ts` still says
+  "default 120 seconds"; the enforced fallback is `300_000` in `src/adapter.ts`.
+  The comment is stale, the behaviour is not.
+
+## 2.0.2 — 2026-11-11
+
+- Cache-affinity and reasoning fixes on the 2.0.x label.
+- Reverted the 2.0.0 adapter additions: bilingual `providerMessage()`, the
+  `stream()` / `streamRequest()` split, the pre-header admission deadline, and
+  the `SIWC_RESPONSE_HEADER_TIMEOUT` / `SIWC_RESPONSE_TRANSPORT` /
+  `SIWC_RESPONSE_NO_BODY` codes with their six locale keys.
+- Added `tests/prompt-cache.test.ts`, `tests/unsupported-content.test.ts`,
+  `tests/bundle-identity.test.ts`, `tests/package-metadata.test.ts`.
+
+## 2.0.1 — 2026-11-10
+
+- Published to npm. Does not contain the rc.5 engine line.
+
+## 2.0.0 — 2026-11-10
+
+- Published to npm. Added the pre-header admission deadline and bilingual
+  provider messages (both reverted in 2.0.2; the deadline is ported forward in
+  2.1.0).
+
+## v0.2.1-rc.3 — 2026-11-09
+
+- Details-panel packaging repair (`meta.detail` as a file path).
+- The native picker showed Ultra for GPT-6.1 Terra. Live Ultra inference was
+  not tested.
+
+## v1.0.0 — 2026-11-08
+
+- Official public release.

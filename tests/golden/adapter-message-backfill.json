@@ -1,0 +1,30 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "text"
+    },
+    {
+      "type": "block-end",
+      "index": 0,
+      "block": {
+        "type": "text",
+        "text": "Hello"
+      }
+    },
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "stop"
+      }
+    }
+  ]
+}

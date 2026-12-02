@@ -5,24 +5,40 @@
  *
  * The adapter never signs anyone in — interactive login belongs to the
  * CLI and the settings surface. It only uses stored credentials:
- * `ensureAccessToken` refreshes a near-expiry token non-interactively,
- * and a missing/revoked credential fails as an `AUTH` LlmError naming
- * the fix. Plan usage is checked from the account's granted scopes
- * before any request is sent; identity alone never enables a call.
+ * the core engine client's auth gate refreshes a near-expiry token
+ * non-interactively, and a missing/revoked credential fails as an `AUTH`
+ * LlmError naming the fix. Plan usage is checked from the account's granted
+ * scopes before any request is sent; identity alone never enables a call.
  *
- * Stream translation: Responses SSE events become harness StreamChunks —
- * text and reasoning deltas open text/reasoning blocks, function-call
- * argument deltas open tool-call blocks, `response.completed` yields
- * usage (input tokens reported uncached, per the TokenUsage contract)
- * and the finish chunk. Provider failures — including the
- * `subscription_sharing_*` family, before or mid-stream — surface as
- * LlmErrors carrying the plain-language explanation from errors.ts.
+ * M6: the auth gate, catalog cache/bootstrap, resolveModel data, admission
+ * classification and request-header construction live in the host-free core
+ * engine client (`core/engine/client.ts`); this adapter is the host shell that
+ * wires the real store/oauth/dsh-llm mechanisms into it by reference, builds the
+ * wire body, and maps core data/events/errors onto the harness vocabulary.
+ *
+ * Stream translation: Responses SSE events are lifted into the portable
+ * core translator (`core/stream/translator.ts`), which emits `SiwcEvent`s;
+ * this adapter maps them to harness StreamChunks — text and reasoning
+ * deltas open text/reasoning blocks, function-call argument deltas open
+ * tool-call blocks, `response.completed` yields usage (input tokens
+ * reported uncached, per the TokenUsage contract) and the finish chunk.
+ * Provider failures — including the `subscription_sharing_*` family,
+ * before or mid-stream — surface as LlmErrors carrying the plain-language
+ * explanation from errors.ts.
  *
  * @module dsh-chatgpt-siwc/adapter
  */
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
-import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm';
+import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@deepseek-ai/dsh-llm';
+import type { PrefixCacheRecord } from './prefix-fingerprint.ts';
 import type { AccountsStore, CatalogModel } from './store.ts';
+/** One user-declared metadata correction for a model id (design §2.4). */
+export interface ModelOverride {
+    /** Context window declared when the catalog does not disclose one. */
+    contextWindow?: number;
+    /** Efforts offered when the catalog does not disclose any. */
+    efforts?: string[];
+}
 export interface SiwcAdapterOptions {
     /** Account store holding SIWC registrations; a provider keeps it live with config. */
     store: AccountsStore | (() => AccountsStore);
@@ -30,10 +46,16 @@ export interface SiwcAdapterOptions {
     apiBaseUrl?: string | (() => string | undefined);
     /** Reasoning effort materialized when a call names none; a provider keeps it live. */
     reasoningEffort?: string | (() => string | undefined);
+    /** Per-model metadata corrections; fills catalog silences, never contradicts a disclosed fact. */
+    modelOverrides?: Record<string, ModelOverride> | (() => Record<string, ModelOverride> | undefined);
     /** Maximum silence between stream bytes. Defaults to two minutes. */
     streamIdleTimeoutMs?: number | (() => number | undefined);
     /** Test/embedding seam: override fetch. */
     fetchFn?: typeof fetch;
+    /** Diagnostic sink: per-request prefix fingerprint + cached_tokens; never alters the wire body or stream. */
+    prefixLog?: (record: PrefixCacheRecord) => void;
+    /** Provider-owned request-retry policy; the host (dsh-llm-retry) executes it. Omission selects the normal defaults. */
+    retryPolicy?: RetryPolicyConfig;
 }
 /** Display name of the one provider route this adapter serves. */
 export declare const PROVIDER_DISPLAY_NAME = "ChatGPT (Sign in with ChatGPT)";
@@ -41,21 +63,24 @@ export declare class ChatGptSiwcAdapter extends LlmAdapter {
     private readonly storeSource;
     private readonly baseUrlSource;
     private readonly effortSource;
+    private readonly modelOverridesSource;
     private readonly streamIdleTimeoutSource;
     private readonly fetchFn;
-    private readonly catalogSeeds;
+    private readonly prefixLog?;
+    private readonly prefixTracker?;
+    private readonly retryPolicyConfig?;
+    private readonly client;
     constructor(options: SiwcAdapterOptions);
     /** The account store as currently configured (a live source resolves per call). */
     private get store();
-    private overrides;
     providerInfo(provider: string): LlmProviderInfo;
-    private cachedCatalog;
+    /** The resolved request-retry policy the host executes for this route (P3 engine-owned retries). */
+    providerRetryPolicy(provider: string): ResolvedRetryPolicy;
     /** An explicit Cordis discovery request rebuilds the current account's index. */
     refreshModelCatalog(signal?: AbortSignal): Promise<CatalogModel[]>;
-    private rebuildCatalog;
     listModels(provider: string): Promise<readonly LlmModelInfo[]>;
     resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo>;
-    /** A non-2xx response before the stream opens (admission failure). */
-    private admissionError;
+    /** Best-effort local spend meter: a failed write never breaks a settled stream. */
+    private recordSpend;
     stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
 }

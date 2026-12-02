@@ -1,18 +1,24 @@
 /**
- * Serialize harness requests into the public Responses API shape this
- * flow requires — with the plan-usage contract enforced by omission:
+ * DSH -> SIWC request mapper (lane8 §5, migration step M4).
  *
- * - `store: false` and `stream: true` on every request.
- * - System prompts travel as the top-level `instructions` field;
- *   `role: "system"` input items are refused on this route (a system
- *   message becomes instructions, never an item).
- * - Fields the API refuses for a ChatGPT plan token are never sent:
- *   `max_output_tokens`, `temperature`, `top_p`,
- *   `prompt_cache_retention`, `truncation`, `metadata`, `user`.
- * - No hosted tools (image generation, code interpreter, file search,
- *   computer use, hosted MCP). Function tools only.
- * - Image and file input is refused locally with `UNSUPPORTED_CONTENT`
- *   rather than silently dropped.
+ * `serializeRequest` keeps its exported contract: it turns a harness
+ * `GenerateOptions` into the portable `SiwcRequest` IR and renders it through
+ * the core wire builder (`siwc-core/core/wire/request`). The plan-usage contract —
+ * `store:false`, `stream:true`, system prompts as top-level `instructions`
+ * (never `role:"system"` input items), function tools only, no refused fields —
+ * is enforced by the builder; this layer rethrows the builder's `SiwcError` as
+ * the host's `LlmError` with the identical code and message.
+ *
+ * Attachments: this route carries text only, so every image and file occurrence
+ * is projected to the host's OWN model-visible text (`textOnlyImageText`,
+ * `fileHandleText`) while the IR is built. The projection lives in the mapper's
+ * complete block walk rather than the host's surface helpers because it must
+ * also enter tool-result content, which `projectImagesForTextModel` does not
+ * walk — an image there used to poison every later request. The text is the
+ * host's verbatim vocabulary, so the route cannot diverge from the shared image
+ * policy, and a session containing an attachment stays sendable. The portable
+ * builder still refuses raw image/file IR: it holds no attachment bytes, and
+ * that invariant is unchanged.
  *
  * Prompt caching (0.2.1-rc.5):
  * - `prompt_cache_key` = the harness session id (hashed when longer than
@@ -32,36 +38,42 @@
  * @module dsh-chatgpt-siwc/serialize
  */
 
+import { LlmError, fileHandleText, textOnlyImageText } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, GenerateOptions, Message, ModelModality } from '@deepseek-ai/dsh-llm'
 import { createHash } from 'node:crypto'
-import { LlmError } from '@deepseek-ai/dsh-llm'
-import { RESPONSES_EFFORTS } from './constants.ts'
-import type { ContentBlock, GenerateOptions, Message } from '@deepseek-ai/dsh-llm'
+import { SiwcError } from 'siwc-core/errors'
+import { setHasher } from 'siwc-core/hasher'
+import { buildResponsesRequest } from 'siwc-core/core/wire/request'
+import type { ResponsesRequest } from 'siwc-core/core/wire/request'
+import type { SiwcAssistantPart, SiwcInputPart, SiwcItem, SiwcRequest, SiwcReplayRecord } from 'siwc-core/core/ir'
 
+export { EFFORT_MAP, promptCacheKey, replayKey } from 'siwc-core/core/wire/request'
+export type { ResponsesInputItem, ResponsesRequest } from 'siwc-core/core/wire/request'
+
+// M10: the Node build injects the platform hasher. The core wire builder ships a
+// byte-identical pure-TS SHA-256 default for portable runtimes; here the host swaps
+// in node:crypto so every wire body this mapper renders uses the platform digest.
+setHasher({ sha256Hex: input => createHash('sha256').update(input).digest('hex') })
 
 /** Legacy 0.1.x histories remain serializable; 0.2.x uses first-class tool messages. */
 type InputBlock = ContentBlock | { type: 'tool-result'; toolCallId: string; content: readonly InputBlock[] }
-
-/** One Responses input item (message, function call, or function output). */
-export type ResponsesInputItem =
-  | { type: 'message'; role: 'user' | 'developer'; content: { type: 'input_text'; text: string }[] }
-  | { type: 'message'; role: 'assistant'; content: { type: 'output_text'; text: string }[] }
-  | { type: 'function_call'; call_id: string; name: string; arguments: string }
-  | { type: 'function_call_output'; call_id: string; output: string }
-  | { type: 'reasoning'; summary: { type: 'summary_text'; text: string }[]; encrypted_content: string }
 
 /** Adapter-private replay data for one response (see ReplayEnvelope). */
 export interface SiwcReplayResponse { v: 1; key: string }
 /** One per emitted block: a reasoning block's native item, or null. */
 export type SiwcReplayBlock = { encrypted_content: string; summary: { type: 'summary_text'; text: string }[] } | null
 
-/** Stable identity for replay and caching; never contains a token or email. */
-export function replayKey(clientId: string, subject: string, model: string): string {
-  return createHash('sha256').update(JSON.stringify([clientId, subject, model])).digest('hex').slice(0, 32)
-}
+/**
+ * The input modalities a serialized request can actually carry today.
+ * Attachment bytes are not carried yet: image and file occurrences are
+ * projected to the host's stable placeholder/handle text, so the adapter's
+ * modality declaration is the catalog's advertised set intersected with this
+ * one — never a claim the serializer cannot honor.
+ */
+export const SERIALIZABLE_INPUT_MODALITIES: readonly ModelModality[] = Object.freeze(['text'])
 
-/** The API caps prompt_cache_key; a longer session id is hashed, not cut. */
-export function promptCacheKey(sessionId: string): string {
-  return sessionId.length <= 64 ? sessionId : createHash('sha256').update(sessionId).digest('hex')
+function flattenText(blocks: readonly InputBlock[]): string {
+  return blocks.filter(block => block.type === 'text').map(block => block.text).join('')
 }
 
 function replayBlocksFor(message: Message, key: string | undefined): readonly SiwcReplayBlock[] | undefined {
@@ -73,39 +85,39 @@ function replayBlocksFor(message: Message, key: string | undefined): readonly Si
   return state.blocks as SiwcReplayBlock[]
 }
 
-/** The wire body for `POST /v1/responses` under a plan token. */
-export interface ResponsesRequest {
-  model: string
-  instructions?: string
-  input: ResponsesInputItem[]
-  tools?: { type: 'function'; name: string; description: string; parameters: Record<string, unknown> }[]
-  tool_choice?: 'auto'
-  reasoning?: { effort: string; summary?: 'auto' }
-  include?: ['reasoning.encrypted_content']
-  prompt_cache_key?: string
-  store: false
-  stream: true
-}
-
-/** Preserve the selected Responses effort exactly; unsupported model/effort pairs fail upstream. */
-export const EFFORT_MAP: Readonly<Record<string, string>> = Object.freeze(
-  Object.fromEntries(RESPONSES_EFFORTS.map(effort => [effort, effort])),
-)
-
-function flattenText(blocks: readonly InputBlock[]): string {
-  return blocks.filter(block => block.type === 'text').map(block => block.text).join('')
-}
-
-function assertNoUnsupportedContent(blocks: readonly InputBlock[], where: string): void {
+/** Project input-side content blocks onto IR parts; non-input blocks carry no input form. */
+function inputParts(blocks: readonly InputBlock[]): SiwcInputPart[] {
+  const parts: SiwcInputPart[] = []
   for (const block of blocks) {
-    if (block.type === 'image' || block.type === 'file') {
-      throw new LlmError(
-        `ChatGPT plan route does not accept ${block.type} input (${where}); the request was not sent.`,
-        'UNSUPPORTED_CONTENT',
-      )
+    if (block.type === 'text') parts.push({ kind: 'text', text: block.text })
+    else if (block.type === 'image' || block.type === 'file') {
+      // One walk covers surface occurrences and content nested in a tool
+      // result alike. The text is the host's own, verbatim; the newline keeps
+      // the placeholder from being glued to the user's own words, because the
+      // wire builder concatenates adjacent text parts.
+      const text = block.type === 'image'
+        ? textOnlyImageText(block.attachment)
+        : fileHandleText(block.attachment, undefined)
+      const previous = parts[parts.length - 1]
+      const separator = previous?.kind === 'text' && previous.text.length > 0 && !previous.text.endsWith('\n')
+        ? '\n'
+        : ''
+      parts.push({ kind: 'text', text: separator + text })
     }
-    if (block.type === 'tool-result') assertNoUnsupportedContent(block.content, where)
+    else if (block.type === 'tool-result') parts.push({ kind: 'tool-result', callId: String(block.toolCallId), parts: inputParts(block.content) })
   }
+  return parts
+}
+
+/** Project assistant content blocks onto ordered IR parts (replay indexes by position). */
+function assistantParts(blocks: readonly InputBlock[]): SiwcAssistantPart[] {
+  const parts: SiwcAssistantPart[] = []
+  for (const block of blocks) {
+    if (block.type === 'text') parts.push({ kind: 'text', text: block.text })
+    else if (block.type === 'reasoning') parts.push({ kind: 'reasoning', text: block.text })
+    else if (block.type === 'tool-call') parts.push({ kind: 'tool-call', callId: String(block.id), name: block.name, arguments: block.arguments })
+  }
+  return parts
 }
 
 /**
@@ -121,115 +133,59 @@ export function serializeRequest(
   const instructions: string[] = []
   if (options.system !== undefined && options.system.length > 0) instructions.push(options.system)
 
-  const input: ResponsesInputItem[] = []
+  const items: SiwcItem[] = []
   let leading = true
   for (const message of options.messages as readonly Message[]) {
     if (message.role !== 'system') leading = false
-    assertNoUnsupportedContent(message.content, `message ${message.id}`)
+    const id = String(message.id)
 
     if (message.role === 'tool') {
-      input.push({ type: 'function_call_output', call_id: String(message.toolCallId), output: flattenText(message.content) })
+      items.push({ role: 'tool', id, callId: String(message.toolCallId), parts: inputParts(message.content) })
       continue
     }
     if (message.role === 'system') {
       const text = flattenText(message.content)
       if (text.length === 0) continue
-      // Leading prompt → instructions; a later one stays in place so the
+      // Leading prompt -> instructions; a later one stays in place so the
       // cached prefix before it is reused.
       if (leading) instructions.push(text)
-      else input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
+      else items.push({ role: 'system', id, parts: [{ kind: 'text', text }] })
       continue
     }
     if ((message.role as string) === 'developer') {
       // Tool-change events etc.; only their text has a Responses form.
       const text = flattenText(message.content)
-      if (text.length > 0) input.push({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] })
+      if (text.length > 0) items.push({ role: 'developer', id, parts: [{ kind: 'text', text }] })
       continue
     }
     if (message.role === 'assistant') {
-      let text = ''
-      const flushText = () => {
-        if (!text) return
-        input.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] })
-        text = ''
-      }
       const replay = replayBlocksFor(message, defaults.replayKey)
-      for (const [position, block] of (message.content as readonly InputBlock[]).entries()) {
-        const native = replay?.[position]
-        if (block.type === 'reasoning' && native && typeof native.encrypted_content === 'string') {
-          flushText()
-          input.push({ type: 'reasoning', summary: native.summary ?? [], encrypted_content: native.encrypted_content })
-        } else if (block.type === 'tool-call') {
-          flushText()
-          input.push({
-            type: 'function_call',
-            call_id: String(block.id),
-            name: block.name,
-            arguments: block.arguments,
-          })
-        } else if (block.type === 'text') {
-          text += block.text
-        }
-      }
-      flushText()
+      const record: SiwcReplayRecord | undefined = replay === undefined
+        ? undefined
+        : { v: 1, key: defaults.replayKey!, blocks: replay }
+      items.push({ role: 'assistant', id, parts: assistantParts(message.content), ...(record === undefined ? {} : { replay: record }) })
       continue
     }
-    // User text and function outputs retain their original order. A tool
-    // result's output can legitimately be an empty string.
-    let text = ''
-    let emitted = false
-    const flushText = () => {
-      if (!text) return
-      input.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
-      text = ''
-      emitted = true
-    }
-    for (const block of message.content as readonly InputBlock[]) {
-      if (block.type === 'tool-result') {
-        flushText()
-        input.push({
-          type: 'function_call_output',
-          call_id: String(block.toolCallId),
-          output: flattenText(block.content),
-        })
-        emitted = true
-      } else if (block.type === 'text') {
-        text += block.text
-      }
-    }
-    flushText()
-    if (!emitted) input.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: '' }] })
+    // User text and function outputs retain their original order.
+    items.push({ role: 'user', id, parts: inputParts(message.content) })
   }
 
-  const effortRaw = options.reasoningEffort !== undefined
-    ? String(options.reasoningEffort)
-    : defaults.reasoningEffort
-  const effort = effortRaw === undefined || !Object.hasOwn(EFFORT_MAP, effortRaw)
-    ? undefined
-    : EFFORT_MAP[effortRaw]
-  if (effortRaw !== undefined && effort === undefined) {
-    throw new LlmError(`unsupported reasoning effort "${effortRaw}"`, 'UNSUPPORTED_REASONING_EFFORT')
-  }
-
-  return {
+  const effort = options.reasoningEffort !== undefined ? String(options.reasoningEffort) : defaults.reasoningEffort
+  const request: SiwcRequest = {
     model: options.model,
-    ...(instructions.length > 0 ? { instructions: instructions.join('\n\n') } : {}),
-    input,
+    ...(instructions.length > 0 ? { system: instructions.join('\n\n') } : {}),
+    items,
     ...(options.tools !== undefined && options.tools.length > 0
-      ? {
-          tools: options.tools.map(tool => ({
-            type: 'function' as const,
-            name: tool.name,
-            description: tool.description,
-            parameters: tool.parameters,
-          })),
-          tool_choice: 'auto' as const,
-        }
+      ? { tools: options.tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters })) }
       : {}),
-    ...(effort !== undefined ? { reasoning: effort === 'none' || defaults.reasoningSummary === false ? { effort } : { effort, summary: 'auto' as const } } : {}),
-    ...(effort !== undefined && effort !== 'none' ? { include: ['reasoning.encrypted_content'] as ['reasoning.encrypted_content'] } : {}),
-    ...(options.sessionId !== undefined && String(options.sessionId).length > 0 ? { prompt_cache_key: promptCacheKey(String(options.sessionId)) } : {}),
-    store: false,
-    stream: true,
+    ...(effort !== undefined ? { effort } : {}),
+    ...(defaults.reasoningSummary !== undefined ? { reasoningSummary: defaults.reasoningSummary } : {}),
+    ...(options.sessionId !== undefined ? { sessionId: String(options.sessionId) } : {}),
+  }
+  try {
+    return buildResponsesRequest(request)
+  } catch (error) {
+    if (error instanceof SiwcError) throw new LlmError(error.message, error.code)
+    throw error
   }
 }

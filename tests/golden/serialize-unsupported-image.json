@@ -1,0 +1,19 @@
+{
+  "request": {
+    "model": "gpt-fixture",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "inspect this\n[image omitted because this model accepts text only; attachment sha256:syntheti]"
+          }
+        ]
+      }
+    ],
+    "store": false,
+    "stream": true
+  }
+}

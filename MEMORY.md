@@ -6,6 +6,79 @@
 
 ---
 
+# 2026-12-02: The 2.1.0 release port - two lineages, one overlay
+
+## Durable lessons
+
+**A version label is not a code lineage.** `main` published 2.0.0, 2.0.1 and 2.0.2, but
+its `src/` was byte-identical to the pristine 0.2.1-rc.5 tarball across all 51 checked
+files, and `lib/` across all 59. The 2.0.x series changed docs and the manifest, not the
+engine. Comparing file bytes against a pinned pristine archive - not reading version
+numbers or commit titles - is what established this, and it is what made an **overlay**
+the correct port instead of `git apply` of 22 patches onto a tree that never had their
+predecessors.
+
+**A published release can revert an earlier published release.** 2.0.0 (`6eef6a8`) added
+a pre-header admission deadline, a `stream()`/`streamRequest()` split, a bilingual
+`providerMessage()` and six EN+zh locale keys. 2.0.2 (`cf9c5d7`) removed all of them plus
+`catalogAccountChanged`, and deleted 45 adapter-test lines and 24 serialize-test lines.
+So "port everything main has that the lab lacks" requires reading the *diff between main's
+own releases*, not just main's tip. The deadline was genuinely useful and was re-ported
+(patch 0035) in the harness's own error vocabulary (`TIMEOUT` / `TRANSPORT` /
+`MALFORMED_RESPONSE`) rather than 2.0.0's `SIWC_*` codes. The localization concatenation
+was not re-ported: this tree localizes at the UI/CLI boundary and keeps the adapter in
+harness vocabulary, which is also what 2.0.2 chose.
+
+**`bundleDependencies` follows the workspace symlink and packs real content.** A private
+workspace package (`siwc-core@0.0.0`, never on npm) makes every consumer install fail at
+import time unless it is bundled. Declaring `bundleDependencies: ["siwc-core"]` with
+`workspaces: ["packages/*"]` made npm pack the real directory into
+`node_modules/siwc-core` inside the tarball (68 entries) even though the development tree
+only has a symlink there. Verified by installing the `.tgz` into an empty directory and
+importing the subpaths **from inside the installed package**. From the consumer root the
+same import fails with `ERR_MODULE_NOT_FOUND` - that is correct, the bundled copy is
+private to the plugin, not a public dependency.
+
+**A browser bundle cannot be imported in bare Node.** `lib/client.js` is
+`window.__ModuleLoader__.load({ id: <package name>, factory: (require) => { ... } })`.
+Importing `dsh-chatgpt-siwc/client` in plain Node throws `ReferenceError: window is not
+defined`. The honest probe installs the loader seam first
+(`globalThis.window = { __ModuleLoader__: { load: row => registered.push(row) } }`) and
+then asserts the registered row's `id` and `factory` - which is exactly how DSH loads it.
+An import that "works" by stubbing away the module's real contract proves nothing; stubbing
+the *host* contract and asserting the row proves the shape.
+
+**A types-only module has zero runtime exports, and that is a pass.** `siwc-core/core/ir`
+is declaration-only, so `Object.keys(await import(...))` is `[]`. An export-count probe
+must know which subpaths are type surfaces before treating 0 as a failure.
+
+**Release boundaries need a test, not a scan.** A one-off `grep` for lab paths found the
+leak (`filetree.md`'s absolute `**Root Path:**`), but only
+`tests/release-artifact.test.ts` keeps it from coming back. It asserts the absence of
+`.surgeon/`, `zip-archives/`, `patches/` and root `*.tgz`; that no shipped file contains an
+absolute home path or lab directory name; and that no `packages/siwc-core/src` file
+imports `@deepseek-ai/*` or `node:*`. Prose that *forbids* reading `~/.codex/auth.json` is
+allowed - the test targets absolute lab paths, not the mention of a credential file.
+
+**Translation parity is checkable by hash.** The zh wiki pages carry `source_sha256`,
+which was reverse-engineered by candidate testing: it is the sha256 of the **full English
+file bytes**, not the body after the frontmatter comment and not a stripped variant. Only
+the `full` candidate matched. Establishing the convention by measurement beat guessing it,
+and it makes the dual-language pass mechanical.
+
+**An exec lane can drop its transport without the command failing.** Two `board_exec`
+calls returned exit 125 `ConnectionResetError('Connection lost')` on long multi-command
+strings while the underlying `npm install` had actually completed. The fix was not to
+retry the same shape: write the probe to a file and run one short command. Distinguish a
+transport failure from a command failure before believing either.
+
+**A `.git` directory poisons a byte-equality check.** `diff -r` between a reconstructed
+patch tree and the working copy reported `Only in .../a: .git` because the verification
+step had created a git repo there to run `git apply`. `--exclude=.git` was required before
+`BYTE_EQUAL_OK` could be printed honestly.
+
+---
+
 # 2026-10-22: Client-half contract rebuilt against the real harness
 
 ## Durable lessons

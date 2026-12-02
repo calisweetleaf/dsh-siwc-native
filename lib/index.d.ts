@@ -21,6 +21,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
+import type { ModelOverride } from './adapter.ts';
 export declare const name = "dsh-chatgpt-siwc";
 /** Services the plugin requires; it loads only while `llm` is present. */
 export declare const inject: string[];
@@ -37,6 +38,8 @@ export interface PluginConfig {
     apiBaseUrl?: string;
     /** Reasoning effort materialized when a call names none. */
     reasoningEffort?: string;
+    /** Per-model metadata corrections (contextWindow / efforts per model id). */
+    modelOverrides?: Record<string, ModelOverride>;
     /** Accounts file override; default is the Harness home location. */
     storePath?: string;
     /** Maximum time between incoming provider bytes (default 120 seconds). */
@@ -48,6 +51,8 @@ export interface ResolvedConfig {
     agentNameHint: string;
     apiBaseUrl?: string;
     reasoningEffort?: string;
+    /** Per-model metadata corrections (contextWindow / efforts per model id). */
+    modelOverrides?: Record<string, ModelOverride>;
     storePath?: string;
     /** Maximum time between incoming provider bytes (default 120 seconds). */
     streamIdleTimeoutMs?: number;
@@ -57,6 +62,13 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     agentNameHint: Schema<string, string, "volatile-defined">;
     apiBaseUrl: Schema<string, string, "volatile">;
     reasoningEffort: Schema<string, string, "volatile">;
+    modelOverrides: Schema<NoInfer<import("@deepseek-ai/cosmokit").Dict<{
+        contextWindow?: number | null | undefined;
+        efforts?: string[] | null | undefined;
+    } & import("@deepseek-ai/cosmokit").Dict, string>>, NoInfer<import("@deepseek-ai/cosmokit").Dict<Schemastery.ObjectT<NoInfer<{
+        contextWindow: Schema<number, number, "plain">;
+        efforts: Schema<string[], string[], "plain">;
+    }>>, string>>, "volatile">;
     storePath: Schema<string, string, "volatile">;
     streamIdleTimeoutMs: Schema<number, number, "volatile">;
 }>>, Schemastery.ObjectT<NoInfer<{
@@ -64,28 +76,37 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
     agentNameHint: Schema<string, string, "volatile-defined">;
     apiBaseUrl: Schema<string, string, "volatile">;
     reasoningEffort: Schema<string, string, "volatile">;
+    modelOverrides: Schema<NoInfer<import("@deepseek-ai/cosmokit").Dict<{
+        contextWindow?: number | null | undefined;
+        efforts?: string[] | null | undefined;
+    } & import("@deepseek-ai/cosmokit").Dict, string>>, NoInfer<import("@deepseek-ai/cosmokit").Dict<Schemastery.ObjectT<NoInfer<{
+        contextWindow: Schema<number, number, "plain">;
+        efforts: Schema<string[], string[], "plain">;
+    }>>, string>>, "volatile">;
     storePath: Schema<string, string, "volatile">;
     streamIdleTimeoutMs: Schema<number, number, "volatile">;
 }>>, "plain">;
 export declare function apply(ctx: Context, config?: PluginConfig): void;
 export { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts';
-export type { SiwcAdapterOptions } from './adapter.ts';
+export type { ModelOverride, SiwcAdapterOptions } from './adapter.ts';
 export { discoverEndpoints, ensureAccessToken, fetchModels, login, logout, openUrlInBrowser, refreshAccount, } from './oauth.ts';
-export type { CatalogModel, LoginOptions, LoginReporter, LoginResult, RefreshOptions, SiwcEndpoints, SiwcOverrides, } from './oauth.ts';
+export type { CatalogFetch, CatalogModel, LoginOptions, LoginReporter, LoginResult, RefreshOptions, SiwcEndpoints, SiwcOverrides, } from './oauth.ts';
 export { AccountsStore, applyTokens, defaultStorePath, isSignedIn, parseScopes, planGranted, publicView, } from './store.ts';
-export type { AccountRecord, AccountsDocument, TokenSet } from './store.ts';
+export type { AccountRecord, AccountsDocument, TokenSet, UsageTotals } from './store.ts';
 export { EFFORT_MAP, serializeRequest } from './serialize.ts';
 export type { ResponsesInputItem, ResponsesRequest } from './serialize.ts';
+export { ThinkingSmoother } from 'siwc-core/thinking';
+export type { ThinkingEvent, ThinkingSmootherOptions, ThinkingState, ThinkingStep, ThinkingView } from 'siwc-core/thinking';
 export type { CallbackOutcome } from './oauth.ts';
 export { parseSseEvents } from './sse.ts';
 export type { SseEvent } from './sse.ts';
-export { describeSubscriptionError, isSubscriptionError, isUsageLimitError, SiwcError, } from './errors.ts';
+export { describeSubscriptionError, isSubscriptionError, isUsageLimitError, SiwcError, } from 'siwc-core/errors';
 export { API_ORIGIN, assertTokenApiBase } from './api-origin.ts';
-export { API_BASE_URL, DEFAULT_AGENT_NAME_HINT, ISSUER, MANAGE_USAGE_URL, PLAN_SCOPE, } from './constants.ts';
+export { API_BASE_URL, DEFAULT_AGENT_NAME_HINT, ISSUER, MANAGE_USAGE_URL, PLAN_SCOPE, } from 'siwc-core/constants';
 export { SiwcAccountController } from './account-controller.ts';
 export { doctorReport, loadedIdentity } from './doctor.ts';
-export { localizeError, localizeMessage } from './errors.ts';
+export { localizeError, localizeMessage } from 'siwc-core/errors';
 export { pageLocale } from './pages.ts';
-export type { Locale } from './i18n.ts';
+export type { Locale } from 'siwc-core/i18n';
 export type { SiwcAccountControllerOptions } from './account-controller.ts';
-export type { SiwcLoginStage, SiwcAccountIdentity, SiwcAccountAttempt, SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from './account-types.ts';
+export type { SiwcLoginStage, SiwcAccountIdentity, SiwcAccountAttempt, SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from 'siwc-core/account-types';

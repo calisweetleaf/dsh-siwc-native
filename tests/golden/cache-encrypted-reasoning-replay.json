@@ -1,0 +1,88 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "reasoning": {
+      "effort": "high",
+      "summary": "auto"
+    },
+    "include": [
+      "reasoning.encrypted_content"
+    ],
+    "prompt_cache_key": "session-abc",
+    "store": false,
+    "stream": true
+  },
+  "sessionIdHeader": "session-abc",
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "reasoning"
+    },
+    {
+      "type": "reasoning-delta",
+      "index": 0,
+      "text": "think"
+    },
+    {
+      "type": "block-end",
+      "index": 0,
+      "block": {
+        "type": "reasoning",
+        "text": "think"
+      }
+    },
+    {
+      "type": "block-start",
+      "index": 1,
+      "blockType": "tool-call"
+    },
+    {
+      "type": "block-end",
+      "index": 1,
+      "block": {
+        "type": "tool-call",
+        "id": "call_1",
+        "name": "ping",
+        "arguments": "{}"
+      }
+    },
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "tool-calls"
+      },
+      "replayState": {
+        "response": {
+          "v": 1,
+          "key": "5777277b3aeec1e94d983bffbed7a72c"
+        },
+        "blocks": [
+          {
+            "encrypted_content": "ENC1",
+            "summary": [
+              {
+                "type": "summary_text",
+                "text": "think"
+              }
+            ]
+          },
+          null
+        ]
+      }
+    }
+  ]
+}

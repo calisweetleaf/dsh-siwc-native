@@ -49,29 +49,14 @@ import {
   REFRESH_SKEW_MS,
   RESOURCE,
   RESPONSES_EFFORTS,
-} from './constants.ts'
-import { SiwcError, describeSubscriptionError } from './errors.ts'
+} from 'siwc-core/constants'
+import { SiwcError, describeSubscriptionError, requiresReauthentication } from 'siwc-core/errors'
 import { verifyIdToken } from './jwt.ts'
 import { errorPage, pageLocale, successPage, waitingPage } from './pages.ts'
-import type { Locale } from './i18n.ts'
-import { AccountsStore, applyTokens, clearTokenFields, isSignedIn, planGranted } from './store.ts'
-import type { AccountRecord, CatalogModel, TokenSet } from './store.ts'
-
-export interface SiwcEndpoints {
-  authorizationEndpoint: string
-  tokenEndpoint: string
-  jwksUri: string
-  revocationEndpoint?: string
-}
-
-/** Test/embedding seam: override endpoints and fetch. Production uses discovery. */
-export interface SiwcOverrides {
-
-  /** Controlled tests/embeddings may shorten, never lengthen, the network deadline. */
-  httpTimeoutMs?: number
-  endpoints?: SiwcEndpoints
-  fetchFn?: typeof fetch
-}
+import type { Locale } from 'siwc-core/i18n'
+import { applyTokens, clearTokenFields, isSignedIn, planGranted } from './store.ts'
+import type { AccountRecord, CatalogModel, TokenSet, SiwcAccountsStore } from './store.ts'
+import type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types'
 
 let discoveryCache: { endpoints: SiwcEndpoints; fetchedAt: number } | undefined
 const DISCOVERY_TTL_MS = 60 * 60 * 1000
@@ -148,33 +133,6 @@ function timedFetch(fetchFn: typeof fetch, signal?: AbortSignal, timeoutMs = HTT
   }
 }
 
-/** Human-facing sink for sign-in progress. */
-export interface LoginReporter {
-  line(text: string): void
-  openUrl?(url: string): void
-  /** Token-free progress marker; the host records the last one reached. */
-  stage?(stage: import('./account-types.ts').SiwcLoginStage): void
-}
-
-export interface LoginOptions {
-  store: AccountsStore
-  /** App name shown at first registration; use one name consistently across installs. */
-  agentNameHint: string
-  /** Reauthorize this registered account instead of starting fresh. */
-  clientId?: string
-  openBrowser?: boolean
-  reporter?: LoginReporter
-  signal?: AbortSignal
-  overrides?: SiwcOverrides
-}
-
-/** The outcome of one completed sign-in. */
-export interface LoginResult {
-  account: AccountRecord
-  planGranted: boolean
-  firstRegistration: boolean
-}
-
 /** Open an https URL in the desktop browser; failures are reported, never fatal. */
 export function openUrlInBrowser(url: string, reporter?: LoginReporter): void {
   if (!url.startsWith('https://')) {
@@ -241,6 +199,7 @@ interface TokenResponse {
   id_token?: string
   token_type?: string
   expires_in?: number
+  earliest_refresh_at?: number | string
   scope?: string
 }
 
@@ -296,7 +255,7 @@ export async function login(options: LoginOptions): Promise<LoginResult> {
     ...(existing === undefined ? {} : { existing }),
   }
 
-  const mark = (stage: import('./account-types.ts').SiwcLoginStage): void => { try { reporter?.stage?.(stage) } catch { /* progress only */ } }
+  const mark = (stage: import('siwc-core/account-types').SiwcLoginStage): void => { try { reporter?.stage?.(stage) } catch { /* progress only */ } }
   mark('listening')
   const callback = await startCallbackServer(pending, reporter)
   pending.redirectUri = `http://127.0.0.1:${callback.port}${CALLBACK_PATH}`
@@ -308,7 +267,10 @@ export async function login(options: LoginOptions): Promise<LoginResult> {
   const printableUrl = new URL(authorizeUrl)
   printableUrl.searchParams.delete('id_token_hint')
   reporter?.line(printableUrl.toString())
-  if (options.openBrowser !== false) openUrlInBrowser(authorizeUrl, reporter)
+  // Hand the browser the printable URL: id_token_hint is a credential and must
+  // never enter browser-launch argv (visible to other local processes via ps /
+  // /proc). login_hint (the account email) still pre-selects the account.
+  if (options.openBrowser !== false) openUrlInBrowser(printableUrl.toString(), reporter)
   mark('authorize')
 
   try {
@@ -484,7 +446,11 @@ function startCallbackServer(pending: PendingAttempt, reporter?: LoginReporter):
         }
       }
       if (url.searchParams.get('state') !== pending.state) {
-        fail('Sign-in callback state did not match this attempt. Nothing was exchanged.')
+        // A mismatched state is not this attempt's callback (a stale tab, a
+        // port scanner, or a different concurrent sign-in). Render the notice
+        // but keep listening for the legitimate callback — never settle on it.
+        response.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
+        response.end(errorPage('Sign-in callback state did not match this attempt. Nothing was exchanged.', locale))
         return
       }
       const error = url.searchParams.get('error')
@@ -634,14 +600,17 @@ type RefreshOutcome =
  *   refresh token is exchanged and the rotated set is committed atomically
  *   before the lock is released.
  *
- * The lock hold is bounded: discovery runs before the lock, and the single
- * in-lock round trip is bounded by `HTTP_TIMEOUT_MS`. A failed exchange
- * commits nothing (the previous set stays intact), except a refresh token
- * the issuer refuses (`invalid_grant`/`invalid_token`), whose tokens are
+ * The lock hold is bounded: discovery runs before the lock, and the in-lock
+ * round trips (the token exchange, plus a JWKS fetch when the refreshed ID
+ * token is re-verified on a cache miss) are each bounded by `HTTP_TIMEOUT_MS`;
+ * `STORE_LOCK_WAIT_MS` covers them. A failed exchange, or a refreshed ID token
+ * that is invalid or names a different subject, commits nothing (the previous
+ * set stays intact), except a refresh token the issuer refuses with a
+ * documented terminal code (`requiresReauthentication`), whose tokens are
  * cleared under the same lock while the registration is kept.
  */
 export async function refreshAccount(
-  store: AccountsStore,
+  store: SiwcAccountsStore,
   clientId: string,
   overrides?: SiwcOverrides,
   options?: RefreshOptions,
@@ -668,6 +637,25 @@ export async function refreshAccount(
       if (rotatedElsewhere || (!force && !accessTokenStale(current))) {
         return { value: { kind: 'account', account: current }, write: false }
       }
+      // Honor the issuer's earliest_refresh_at on a non-forced refresh: never
+      // spend the rotating refresh token before the issuer allows it. A forced
+      // refresh (e.g. after a 401) bypasses the gate.
+      if (!force) {
+        const earliest = current.earliest_refresh_at
+        if (earliest !== undefined && Number.isFinite(earliest) && earliest > Date.now()) {
+          if (current.expires_at !== undefined && current.expires_at <= Date.now()) {
+            // Already expired but the issuer says not yet: a retryable pacing
+            // condition, not a terminal failure. Nothing commits.
+            throw new SiwcError(
+              'ChatGPT is not ready to renew this connection yet. Try again shortly.',
+              'REFRESH_NOT_READY',
+              { retryAfterMs: earliest - Date.now() },
+            )
+          }
+          // Inside the skew window but still valid: keep the current token.
+          return { value: { kind: 'account', account: current }, write: false }
+        }
+      }
       let tokens: TokenResponse
       try {
         tokens = await postTokenForm(endpoints, {
@@ -677,13 +665,29 @@ export async function refreshAccount(
           resource: RESOURCE,
         }, fetchFn)
       } catch (error: unknown) {
-        if (error instanceof SiwcError && (error.code === 'invalid_grant' || error.code === 'invalid_token')) {
+        if (error instanceof SiwcError && requiresReauthentication(error.code)) {
           // A refresh token OpenAI will not take again ends the renewable
           // session: clear the tokens, keep the registration.
           clearTokenFields(current)
           return { value: { kind: 'reauth', cause: error }, write: true }
         }
         throw error
+      }
+      // Re-verify the refreshed ID token when the issuer returns one, and
+      // assert it names the same account. Verification reuses the sign-in
+      // machinery (JWKS signature, issuer, audience = this client id, expiry);
+      // there is no nonce on a refresh. A mismatch or invalid token throws
+      // here, inside the lock, so nothing commits and the stored set survives.
+      if (tokens.id_token !== undefined) {
+        const identity = await verifyIdToken(tokens.id_token, {
+          jwksUri: endpoints.jwksUri,
+          issuer: ISSUER,
+          audience: current.client_id,
+          fetchFn,
+        })
+        if (current.subject !== '' && identity.subject !== current.subject) {
+          throw new SiwcError('refreshed identity does not match the selected account', 'IDENTITY_MISMATCH')
+        }
       }
       applyTokens(current, tokens as TokenSet)
       return { value: { kind: 'account', account: current }, write: true }
@@ -714,7 +718,7 @@ export async function refreshAccount(
  * onto harness error codes.
  */
 export async function ensureAccessToken(
-  store: AccountsStore,
+  store: SiwcAccountsStore,
   options?: { clientId?: string; forceRefresh?: boolean; overrides?: SiwcOverrides },
 ): Promise<{ account: AccountRecord; accessToken: string }> {
   let account = options?.clientId === undefined
@@ -744,7 +748,7 @@ export async function ensureAccessToken(
  * user can always disconnect the app in ChatGPT settings instead.
  */
 export async function logout(
-  store: AccountsStore,
+  store: SiwcAccountsStore,
   options?: { clientId?: string; purge?: boolean; overrides?: SiwcOverrides },
 ): Promise<{ revoked: boolean; email?: string }> {
   const account = options?.clientId === undefined
@@ -785,29 +789,47 @@ export async function logout(
 
 /** One model entry from the account's live catalog. */
 export type { CatalogModel } from './store.ts'
+export type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types'
 
 export function modelCatalogEndpoint(base = API_BASE_URL): string {
   return tokenApiUrl(base || API_BASE_URL, '/models')
+}
+
+/** One catalog fetch: the parsed picker rows plus the revalidation facts. */
+export interface CatalogFetch {
+  /** Parsed rows; empty when `notModified` (the stored catalog stands). */
+  models: CatalogModel[]
+  /** The response's ETag, when the server sent one. */
+  etag?: string
+  /** True on 304: the catalog is unchanged since the offered ETag. */
+  notModified: boolean
 }
 
 /**
  * The signed-in account's model catalog from `GET /v1/models` — this
  * flow's response is `{models: [{slug, display_name, visibility}]}`
  * or the standard public API `data[]` shape. For the SIWC catalog, only `visibility: "list"` entries
- * belong in a picker; server order is preserved.
+ * belong in a picker; server order is preserved. With `etag`, the request
+ * revalidates via `If-None-Match`; a 304 returns `notModified` without rows.
  */
 export async function fetchModels(
   accessToken: string,
-  overrides?: SiwcOverrides & { apiBaseUrl?: string; signal?: AbortSignal },
-): Promise<CatalogModel[]> {
+  overrides?: SiwcOverrides & { apiBaseUrl?: string; signal?: AbortSignal; etag?: string },
+): Promise<CatalogFetch> {
   const fetchFn = overrides?.fetchFn ?? fetch
   // Origin gate before the bearer token is attached (api-origin.ts).
   const url = modelCatalogEndpoint(overrides?.apiBaseUrl)
   const response = await fetchFn(url, {
-    headers: { authorization: `Bearer ${accessToken}` },
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      ...(overrides?.etag !== undefined ? { 'if-none-match': overrides.etag } : {}),
+    },
     redirect: 'error',
     signal: boundedSignal(overrides?.signal),
   })
+  if (response.status === 304) {
+    return { models: [], etag: response.headers.get('etag') ?? overrides?.etag, notModified: true }
+  }
   if (!response.ok) {
     throw new SiwcError(`model catalog request failed (HTTP ${response.status})`, `HTTP_${response.status}`)
   }
@@ -817,7 +839,7 @@ export async function fetchModels(
   const rows = Array.isArray(catalog['models']) ? catalog['models'] : Array.isArray(catalog['data']) ? catalog['data'] : undefined
   if (rows === undefined) throw new SiwcError('model catalog response contains neither models nor data', 'INVALID_MODEL_CATALOG')
   const subscription = Array.isArray(catalog['models'])
-  return rows.flatMap((entry: unknown) => {
+  const models = rows.flatMap((entry: unknown) => {
     if (typeof entry !== 'object' || entry === null) return []
     const model = entry as Record<string, unknown>
     if (subscription && (model['visibility'] !== 'list' || model['supported_in_api'] === false)) return []
@@ -833,14 +855,30 @@ export async function fetchModels(
     const summaryParameter = model['supports_reasoning_summary_parameter']
     const summary = summaries === false || summaryParameter === false ? false
       : summaries === true && summaryParameter === true ? true : undefined
+    // Disclosed capacity facts persist only when the listing actually sends
+    // them well-formed; the raw row keeps every unknown field for future use.
+    const contextWindow = model['context_window']
+    const modalities = Array.isArray(model['input_modalities'])
+      ? model['input_modalities'].filter((modality): modality is string => typeof modality === 'string' && modality.length > 0)
+      : undefined
+    const verbosity = model['support_verbosity']
+    const defaultVerbosity = model['default_verbosity']
+    const priority = model['priority']
     return [{
       slug,
       displayName: typeof model['display_name'] === 'string' ? model['display_name'] : slug,
       ...(efforts === undefined ? {} : { reasoningEfforts: [...efforts] }),
       ...(defaultEffort === undefined ? {} : { defaultReasoningEffort: defaultEffort }),
       ...(summary === undefined ? {} : { supportsReasoningSummary: summary }),
+      ...(typeof contextWindow === 'number' && Number.isInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+      ...(modalities === undefined || modalities.length === 0 ? {} : { inputModalities: modalities }),
+      ...(typeof verbosity === 'boolean' ? { supportsVerbosity: verbosity } : {}),
+      ...(typeof defaultVerbosity === 'string' && defaultVerbosity.length > 0 ? { defaultVerbosity } : {}),
+      ...(typeof priority === 'number' && Number.isFinite(priority) ? { priority } : {}),
+      raw: { ...model },
     }]
   })
+  return { models, etag: response.headers.get('etag') ?? undefined, notModified: false }
 }
 
 export { PLAN_SCOPE }

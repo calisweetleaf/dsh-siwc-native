@@ -1,0 +1,94 @@
+{
+  "name": "siwc-core",
+  "version": "0.0.0",
+  "description": "Portable SIWC engine core (provisional name; pre-1.0) - host-free request IR, stable stream events, responses translator, thinking smoother, error/i18n closure, account/store/oauth type contracts, and the host-agnostic engine client + account session, the portable Responses wire builder, and a byte-identical portable Hasher. Zero host imports, zero node:*.",
+  "type": "module",
+  "license": "MIT",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./core/ir": {
+      "types": "./lib/core/ir.d.ts",
+      "import": "./lib/core/ir.js"
+    },
+    "./core/stream/events": {
+      "types": "./lib/core/stream/events.d.ts",
+      "import": "./lib/core/stream/events.js"
+    },
+    "./thinking": {
+      "types": "./lib/thinking.d.ts",
+      "import": "./lib/thinking.js"
+    },
+    "./errors": {
+      "types": "./lib/errors.d.ts",
+      "import": "./lib/errors.js"
+    },
+    "./constants": {
+      "types": "./lib/constants.d.ts",
+      "import": "./lib/constants.js"
+    },
+    "./i18n": {
+      "types": "./lib/i18n.d.ts",
+      "import": "./lib/i18n.js"
+    },
+    "./locales/errors": {
+      "types": "./lib/locales/errors.d.ts",
+      "import": "./lib/locales/errors.js"
+    },
+    "./core/stream/translator": {
+      "types": "./lib/core/stream/translator.d.ts",
+      "import": "./lib/core/stream/translator.js"
+    },
+    "./account-types": {
+      "types": "./lib/account-types.d.ts",
+      "import": "./lib/account-types.js"
+    },
+    "./store-types": {
+      "types": "./lib/store-types.d.ts",
+      "import": "./lib/store-types.js"
+    },
+    "./oauth-types": {
+      "types": "./lib/oauth-types.d.ts",
+      "import": "./lib/oauth-types.js"
+    },
+    "./core/engine/client": {
+      "types": "./lib/core/engine/client.d.ts",
+      "import": "./lib/core/engine/client.js"
+    },
+    "./core/account/session": {
+      "types": "./lib/core/account/session.d.ts",
+      "import": "./lib/core/account/session.js"
+    },
+    "./hasher": {
+      "types": "./lib/hasher.d.ts",
+      "import": "./lib/hasher.js"
+    },
+    "./core/wire/request": {
+      "types": "./lib/core/wire/request.d.ts",
+      "import": "./lib/core/wire/request.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  }
+}

@@ -1,18 +1,24 @@
 /**
- * Serialize harness requests into the public Responses API shape this
- * flow requires — with the plan-usage contract enforced by omission:
+ * DSH -> SIWC request mapper (lane8 §5, migration step M4).
  *
- * - `store: false` and `stream: true` on every request.
- * - System prompts travel as the top-level `instructions` field;
- *   `role: "system"` input items are refused on this route (a system
- *   message becomes instructions, never an item).
- * - Fields the API refuses for a ChatGPT plan token are never sent:
- *   `max_output_tokens`, `temperature`, `top_p`,
- *   `prompt_cache_retention`, `truncation`, `metadata`, `user`.
- * - No hosted tools (image generation, code interpreter, file search,
- *   computer use, hosted MCP). Function tools only.
- * - Image and file input is refused locally with `UNSUPPORTED_CONTENT`
- *   rather than silently dropped.
+ * `serializeRequest` keeps its exported contract: it turns a harness
+ * `GenerateOptions` into the portable `SiwcRequest` IR and renders it through
+ * the core wire builder (`siwc-core/core/wire/request`). The plan-usage contract —
+ * `store:false`, `stream:true`, system prompts as top-level `instructions`
+ * (never `role:"system"` input items), function tools only, no refused fields —
+ * is enforced by the builder; this layer rethrows the builder's `SiwcError` as
+ * the host's `LlmError` with the identical code and message.
+ *
+ * Attachments: this route carries text only, so every image and file occurrence
+ * is projected to the host's OWN model-visible text (`textOnlyImageText`,
+ * `fileHandleText`) while the IR is built. The projection lives in the mapper's
+ * complete block walk rather than the host's surface helpers because it must
+ * also enter tool-result content, which `projectImagesForTextModel` does not
+ * walk — an image there used to poison every later request. The text is the
+ * host's verbatim vocabulary, so the route cannot diverge from the shared image
+ * policy, and a session containing an attachment stays sendable. The portable
+ * builder still refuses raw image/file IR: it holds no attachment bytes, and
+ * that invariant is unchanged.
  *
  * Prompt caching (0.2.1-rc.5):
  * - `prompt_cache_key` = the harness session id (hashed when longer than
@@ -31,39 +37,10 @@
  *
  * @module dsh-chatgpt-siwc/serialize
  */
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm';
-/** One Responses input item (message, function call, or function output). */
-export type ResponsesInputItem = {
-    type: 'message';
-    role: 'user' | 'developer';
-    content: {
-        type: 'input_text';
-        text: string;
-    }[];
-} | {
-    type: 'message';
-    role: 'assistant';
-    content: {
-        type: 'output_text';
-        text: string;
-    }[];
-} | {
-    type: 'function_call';
-    call_id: string;
-    name: string;
-    arguments: string;
-} | {
-    type: 'function_call_output';
-    call_id: string;
-    output: string;
-} | {
-    type: 'reasoning';
-    summary: {
-        type: 'summary_text';
-        text: string;
-    }[];
-    encrypted_content: string;
-};
+import type { GenerateOptions, ModelModality } from '@deepseek-ai/dsh-llm';
+import type { ResponsesRequest } from 'siwc-core/core/wire/request';
+export { EFFORT_MAP, promptCacheKey, replayKey } from 'siwc-core/core/wire/request';
+export type { ResponsesInputItem, ResponsesRequest } from 'siwc-core/core/wire/request';
 /** Adapter-private replay data for one response (see ReplayEnvelope). */
 export interface SiwcReplayResponse {
     v: 1;
@@ -77,33 +54,14 @@ export type SiwcReplayBlock = {
         text: string;
     }[];
 } | null;
-/** Stable identity for replay and caching; never contains a token or email. */
-export declare function replayKey(clientId: string, subject: string, model: string): string;
-/** The API caps prompt_cache_key; a longer session id is hashed, not cut. */
-export declare function promptCacheKey(sessionId: string): string;
-/** The wire body for `POST /v1/responses` under a plan token. */
-export interface ResponsesRequest {
-    model: string;
-    instructions?: string;
-    input: ResponsesInputItem[];
-    tools?: {
-        type: 'function';
-        name: string;
-        description: string;
-        parameters: Record<string, unknown>;
-    }[];
-    tool_choice?: 'auto';
-    reasoning?: {
-        effort: string;
-        summary?: 'auto';
-    };
-    include?: ['reasoning.encrypted_content'];
-    prompt_cache_key?: string;
-    store: false;
-    stream: true;
-}
-/** Preserve the selected Responses effort exactly; unsupported model/effort pairs fail upstream. */
-export declare const EFFORT_MAP: Readonly<Record<string, string>>;
+/**
+ * The input modalities a serialized request can actually carry today.
+ * Attachment bytes are not carried yet: image and file occurrences are
+ * projected to the host's stable placeholder/handle text, so the adapter's
+ * modality declaration is the catalog's advertised set intersected with this
+ * one — never a claim the serializer cannot honor.
+ */
+export declare const SERIALIZABLE_INPUT_MODALITIES: readonly ModelModality[];
 /**
  * Build one Responses request from a harness request.
  * @param options - the harness request.

@@ -1,0 +1,44 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "tool-call"
+    },
+    {
+      "type": "tool-call-delta",
+      "index": 0,
+      "id": "call_1",
+      "argumentsDelta": "{\"a\":"
+    },
+    {
+      "type": "tool-call-delta",
+      "index": 0,
+      "id": "call_1",
+      "argumentsDelta": "1}"
+    },
+    {
+      "type": "block-end",
+      "index": 0,
+      "block": {
+        "type": "tool-call",
+        "id": "call_1",
+        "name": "ping",
+        "arguments": "{\"a\":1}"
+      }
+    },
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "tool-calls"
+      }
+    }
+  ]
+}

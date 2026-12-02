@@ -4,7 +4,7 @@
  * `sub` trustworthy.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { ISSUER } from '../src/constants.ts'
+import { ISSUER } from 'siwc-core/constants'
 import { verifyIdToken } from '../src/jwt.ts'
 import { createJwtHarness, jsonResponse } from './support.ts'
 

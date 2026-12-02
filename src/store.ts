@@ -20,86 +20,39 @@
 import { randomUUID } from 'node:crypto'
 import { readFile, stat, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
-import { HTTP_TIMEOUT_MS, ISSUER } from './constants.ts'
+import { dshVaultPlatform, type VaultPlatform } from './platform-dsh.ts'
+import { HTTP_TIMEOUT_MS, ISSUER } from 'siwc-core/constants'
 
-import { SiwcError } from './errors.ts'
+import { SiwcError } from 'siwc-core/errors'
+import type { UsageTotals } from 'siwc-core/account-types'
+import type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
 
 const FILE_MODE = 0o600
 const DIR_MODE = 0o700
 
 /**
  * How long a writer waits for the accounts-file lock. The longest legitimate
- * hold is a refresh: one token-endpoint round trip bounded by
- * `HTTP_TIMEOUT_MS`, plus file I/O.
+ * hold is a refresh: one token-endpoint round trip plus ID-token re-verification
+ * (a JWKS fetch on a cache miss), each bounded by `HTTP_TIMEOUT_MS`, plus file I/O.
  */
-export const STORE_LOCK_WAIT_MS = HTTP_TIMEOUT_MS + 10_000
+export const STORE_LOCK_WAIT_MS = 2 * HTTP_TIMEOUT_MS + 10_000
 
 
-/** Keep the native lock policy; expose safe, localized operator recovery on timeout. */
-async function accountLock<T>(filename: string, operation: () => Promise<T>, waitMs = STORE_LOCK_WAIT_MS): Promise<T> {
+/** Keep the platform's lock policy; expose safe, localized operator recovery on timeout. */
+async function accountLock<T>(platform: VaultPlatform, filename: string, operation: () => Promise<T>, waitMs = STORE_LOCK_WAIT_MS): Promise<T> {
   try {
-    return await withFileLock(filename, operation, { waitMs })
+    return await platform.withLock(filename, operation, { waitMs })
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('atomic-write: timed out waiting for the writer lock at ')) {
+    if (platform.isLockTimeout(error)) {
       throw new SiwcError('The account store is busy or has an orphan writer lock. Stop every DSH and SIWC process, confirm the lock owner is no longer running, then remove only the adjacent .lock file and retry. Never delete or share the account file.', 'STORE_LOCKED')
     }
     throw error
   }
 }
 
-/** One ChatGPT account's registration + credential record (official record shape). */
-export interface AccountRecord {
-  email?: string
-  name?: string
-  picture?: string
-  issuer: string
-  /** Validated ID-token subject; the account identity (with client_id). */
-  subject: string
-  /** The issued `oaiapp_…` client id from the registration callback. */
-  client_id: string
-  ext_agent_host_id: string
-  id_token?: string
-  access_token?: string
-  refresh_token?: string
-  token_type?: string
-  /** Access-token lifetime in seconds, as issued. */
-  expires_in?: number
-  /** Absolute access-token expiry (epoch ms), computed at save time. */
-  expires_at?: number
-  /** Granted scopes from the latest token response. */
-  scopes: string[]
-  /** UTC timestamp of the latest token response. */
-  saved_at: string
-  /** Last model catalog this account returned (slug + display name), for offline pickers. */
-  models?: CatalogModel[]
-  modelsEndpoint?: string
-}
-
-/** The accounts document. */
-export interface AccountsDocument {
-  version: 1
-  /** Client id of the account new requests use. */
-  activeClientId?: string
-  /** Whether the one-time first-sign-in welcome has been shown. */
-  welcomed?: boolean
-  accounts: Record<string, AccountRecord>
-}
-
-/** Token fields replaced together on exchange/refresh (rotation is atomic). */
-export interface TokenSet {
-  access_token: string
-  refresh_token?: string
-  id_token?: string
-  token_type?: string
-  expires_in?: number
-  scope?: string
-}
-
 /** Default location of the accounts document. */
 export function defaultStorePath(): string {
-  return dshHomePath('chatgpt-siwc', 'accounts.json')
+  return dshVaultPlatform.defaultPath()
 }
 
 /** Split a space-separated scope string into a list. */
@@ -107,16 +60,11 @@ export function parseScopes(scope: string | undefined): string[] {
   return scope === undefined ? [] : scope.split(/\s+/u).filter(part => part.length > 0)
 }
 
-export interface CatalogModel {
-  slug: string
-  displayName: string
-  reasoningEfforts?: string[]
-  defaultReasoningEffort?: string
-  supportsReasoningSummary?: boolean
-}
+export type { UsageTotals } from 'siwc-core/account-types'
+export type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
 
-export class AccountsStore {
-  constructor(readonly path: string = defaultStorePath()) {}
+export class AccountsStore implements SiwcAccountsStore {
+  constructor(readonly path: string = defaultStorePath(), readonly platform: VaultPlatform = dshVaultPlatform) {}
 
   /** The sibling file holding this host's stable id. */
   get hostPath(): string {
@@ -157,7 +105,7 @@ export class AccountsStore {
   }
 
   private async writeDocument(document: AccountsDocument): Promise<void> {
-    await writeFileAtomic(this.path, `${JSON.stringify(document, null, 2)}\n`, {
+    await this.platform.writeAtomic(this.path, `${JSON.stringify(document, null, 2)}\n`, {
       mode: FILE_MODE,
       dirMode: DIR_MODE,
     })
@@ -177,13 +125,13 @@ export class AccountsStore {
    * stored document exactly as it was.
    *
    * Every writer of this file waits up to {@link STORE_LOCK_WAIT_MS}, which
-   * exceeds the longest legitimate hold (one control-plane round trip bounded
-   * by `HTTP_TIMEOUT_MS`), so a contender waits out a refresh instead of
-   * failing while it is in flight.
+   * exceeds the longest legitimate hold (a token exchange plus ID-token
+   * re-verification, each bounded by `HTTP_TIMEOUT_MS`), so a contender waits
+   * out a refresh instead of failing while it is in flight.
    */
   async transact<T>(fn: (doc: AccountsDocument) => Promise<{ value: T; write: boolean }>): Promise<T> {
     await this.ensureDir()
-    return accountLock(this.path, async () => {
+    return accountLock(this.platform, this.path, async () => {
       const doc = await this.readDocument()
       const { value, write } = await fn(doc)
       if (write) await this.writeDocument(doc)
@@ -199,7 +147,7 @@ export class AccountsStore {
     await this.ensureDir()
     // Serialize first creation across processes so concurrent sign-ins cannot
     // advertise different ids for the same host file.
-    return accountLock(this.hostPath, async () => {
+    return accountLock(this.platform, this.hostPath, async () => {
       try {
         const parsed: unknown = JSON.parse(await readFile(this.hostPath, 'utf8'))
         const id = (parsed as { ext_agent_host_id?: unknown }).ext_agent_host_id
@@ -208,7 +156,7 @@ export class AccountsStore {
         if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw error
       }
       const id = `urn:uuid:${randomUUID()}`
-      await writeFileAtomic(this.hostPath, `${JSON.stringify({ ext_agent_host_id: id }, null, 2)}\n`, {
+      await this.platform.writeAtomic(this.hostPath, `${JSON.stringify({ ext_agent_host_id: id }, null, 2)}\n`, {
         mode: FILE_MODE,
         dirMode: DIR_MODE,
       })
@@ -322,8 +270,8 @@ export class AccountsStore {
     })
   }
 
-  /** Cache one account's model catalog for offline pickers. */
-  async saveModels(identity: Pick<AccountRecord, 'client_id' | 'subject'>, endpoint: string, models: CatalogModel[]): Promise<void> {
+  /** Cache one account's model catalog for offline pickers, with freshness metadata. */
+  async saveModels(identity: Pick<AccountRecord, 'client_id' | 'subject'>, endpoint: string, models: CatalogModel[], meta?: { fetchedAt?: number; etag?: string }): Promise<void> {
     await this.modify((doc) => {
       const account = doc.accounts[identity.client_id]
       if (!isSignedIn(account) || !planGranted(account) || account.subject !== identity.subject) {
@@ -331,8 +279,46 @@ export class AccountsStore {
       }
       account.models = models
       account.modelsEndpoint = endpoint
+      account.modelsFetchedAt = meta?.fetchedAt ?? Date.now()
+      if (meta?.etag !== undefined) account.modelsEtag = meta.etag
+      else delete account.modelsEtag
     })
   }
+
+  /** Accumulate one response's provider-reported usage into the account's local spend meter. */
+  async recordUsage(identity: Pick<AccountRecord, 'client_id' | 'subject'>, usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; reasoningTokens?: number }): Promise<void> {
+    await this.modify((doc) => {
+      const account = doc.accounts[identity.client_id]
+      if (account === undefined || account.subject !== identity.subject) {
+        throw new Error('SIWC account changed during usage recording')
+      }
+      const now = new Date().toISOString()
+      const totals: UsageTotals = account.usage ?? { requests: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, reasoningTokens: 0, since: now, lastAt: now }
+      const add = (value: number | undefined): number =>
+        typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+      totals.requests += 1
+      totals.inputTokens += add(usage.inputTokens)
+      totals.cacheReadTokens += add(usage.cacheReadTokens)
+      totals.outputTokens += add(usage.outputTokens)
+      totals.reasoningTokens += add(usage.reasoningTokens)
+      totals.lastAt = now
+      account.usage = totals
+    })
+  }
+}
+
+/**
+ * Normalize the wire `earliest_refresh_at` to epoch ms. The issuer may send
+ * epoch seconds (a number) or an ISO date (a string); absent or unparseable
+ * values yield `undefined` (no pacing constraint).
+ */
+export function normalizeEarliestRefresh(value: number | string | undefined): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value * 1000 : undefined
+  if (typeof value === 'string') {
+    const ms = Date.parse(value)
+    return Number.isNaN(ms) ? undefined : ms
+  }
+  return undefined
 }
 
 /** Apply one token response onto a record, computing the absolute expiry. */
@@ -345,6 +331,7 @@ export function applyTokens(account: AccountRecord, tokens: TokenSet): void {
   account.expires_at = tokens.expires_in === undefined
     ? undefined
     : Date.now() + tokens.expires_in * 1000
+  account.earliest_refresh_at = normalizeEarliestRefresh(tokens.earliest_refresh_at)
   const scopes = parseScopes(tokens.scope)
   // Omitted scope retains the prior grant; explicit empty scope clears it.
   if (tokens.scope !== undefined) account.scopes = scopes
@@ -359,6 +346,7 @@ export function clearTokenFields(account: AccountRecord): void {
   delete account.id_token
   delete account.expires_in
   delete account.expires_at
+  delete account.earliest_refresh_at
   account.scopes = []
   account.saved_at = new Date().toISOString()
 }
@@ -389,5 +377,6 @@ export function publicView(account: AccountRecord): Record<string, unknown> {
       ? undefined
       : new Date(account.expires_at).toISOString(),
     saved_at: account.saved_at,
+    ...(account.usage === undefined ? {} : { usage: { ...account.usage } }),
   }
 }

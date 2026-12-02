@@ -61,3 +61,28 @@ describe('account panel state', () => {
     await f.controller.dispose()
   })
 })
+
+
+describe('local spend meter panel', () => {
+  const usage = { requests: 3, inputTokens: 120, cacheReadTokens: 40, outputTokens: 60, reasoningTokens: 10, since: '2026-12-02T00:00:00.000Z', lastAt: '2026-12-02T01:00:00.000Z' }
+  it('renders the meter with the manage-usage link only when usage is recorded', () => {
+    for (const dictionary of [cardEn, cardZh]) {
+      const withUsage = SiwcAccountPanel({
+        t: (key) => dictionary[key as keyof typeof dictionary] ?? key,
+        state: { busy: false, loading: false, confirmSignOut: false, status: { signedIn: true, account: { clientId: 'oaiapp_test', scopes: [], planGranted: true, usage } } },
+        face: {} as never,
+      })
+      const children = withUsage.props.children as Array<{ props?: { className?: string; children?: unknown } } | null>
+      const meter = children.find(child => child?.props?.className === 'siwc-account-usage')
+      expect(meter).toBeDefined()
+      const meterChildren = meter!.props!.children as Array<{ props?: { href?: string } } | string | null>
+      expect(meterChildren.some(item => typeof item === 'object' && item !== null && item.props?.href === 'https://chatgpt.com/settings/usage')).toBe(true)
+      const withoutUsage = SiwcAccountPanel({
+        t: (key) => dictionary[key as keyof typeof dictionary] ?? key,
+        state: { busy: false, loading: false, confirmSignOut: false, status: { signedIn: true, account: { clientId: 'oaiapp_test', scopes: [], planGranted: true } } },
+        face: {} as never,
+      })
+      expect((withoutUsage.props.children as Array<{ props?: { className?: string } } | null>).some(child => child?.props?.className === 'siwc-account-usage')).toBe(false)
+    }
+  })
+})

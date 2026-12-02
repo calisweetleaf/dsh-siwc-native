@@ -1,0 +1,14 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [],
+  "error": {
+    "code": "SERVER",
+    "message": "upstream exploded"
+  }
+}

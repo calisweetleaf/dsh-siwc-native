@@ -6,12 +6,12 @@
  * Controlled fakes only: no real OpenAI endpoint or account.
  */
 import { describe, expect, it } from 'vitest'
-import { ISSUER } from '../src/constants.ts'
+import { ISSUER } from 'siwc-core/constants'
 import { doctorReport } from '../src/doctor.ts'
 import { verifyIdToken, CLOCK_TOLERANCE_MS } from '../src/jwt.ts'
 import { login } from '../src/oauth.ts'
 import type { LoginReporter, SiwcEndpoints } from '../src/oauth.ts'
-import type { SiwcLoginStage } from '../src/account-types.ts'
+import type { SiwcLoginStage } from 'siwc-core/account-types'
 import { isSignedIn } from '../src/store.ts'
 import { createJwtHarness, jsonResponse } from './support.ts'
 import { tempStore } from './store-fixture.ts'

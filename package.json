@@ -1,8 +1,11 @@
 {
   "name": "dsh-chatgpt-siwc",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "description": "Sign in with ChatGPT provider for DeepSeek Harness · 为 DeepSeek Harness 提供 ChatGPT 登录与套餐模型接入",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "license": "MIT",
   "keywords": [
     "deepseek-harness",
@@ -37,22 +40,30 @@
   },
   "files": [
     "lib",
+    "!lib/probe.js",
+    "!lib/probe.d.ts",
+    "!lib/probe.js.map",
     "src",
+    "!src/probe.ts",
     "docs",
     "cordis.patch.yml",
     "visual",
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "LICENSE",
     "CONTRIBUTING.md",
     "CONTRIBUTING.zh-CN.md",
     "SECURITY.md",
+    "SECURITY.zh-CN.md",
     "locale/*.json"
   ],
   "scripts": {
-    "build": "node node_modules/typescript/bin/tsc -p tsconfig.build.json && node scripts/build-client.mjs && node --input-type=module -e \"import { chmodSync } from 'node:fs'; chmodSync('lib/bin.js', 0o755)\"",
+    "build:core": "node node_modules/typescript/bin/tsc -p packages/siwc-core/tsconfig.build.json",
+    "build": "npm run build:core && node node_modules/typescript/bin/tsc -p tsconfig.build.json && node scripts/build-client.mjs && node --input-type=module -e \"import { chmodSync } from 'node:fs'; chmodSync('lib/bin.js', 0o755)\"",
     "prepack": "npm run build",
-    "typecheck": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.client.json --noEmit",
+    "typecheck": "npm run build:core && node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.client.json --noEmit",
     "test": "npm run build && node node_modules/vitest/vitest.mjs run"
   },
   "dsh": {
@@ -71,9 +82,13 @@
     }
   },
   "dependencies": {
+    "siwc-core": "0.0.0",
     "eventsource-parser": "^4.1.0",
     "zod": "^4.6.7"
   },
+  "bundleDependencies": [
+    "siwc-core"
+  ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
     "@deepseek-ai/dsh-atomic-write": ">=0.2.2-rc.1 <0.3.0",
@@ -120,12 +135,12 @@
     "node": "^22.19.0 || >=24.0.0",
     "dsh": ">=0.2.2-rc.1 <0.3.0"
   },
-  "homepage": "https://github.com/calisweetleaf/dsh-chatgpt-swic#readme",
+  "homepage": "https://github.com/calisweetleaf/dsh-siwc-native#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/calisweetleaf/dsh-chatgpt-swic.git"
+    "url": "git+https://github.com/calisweetleaf/dsh-siwc-native.git"
   },
   "bugs": {
-    "url": "https://github.com/calisweetleaf/dsh-chatgpt-swic/issues"
+    "url": "https://github.com/calisweetleaf/dsh-siwc-native/issues"
   }
 }

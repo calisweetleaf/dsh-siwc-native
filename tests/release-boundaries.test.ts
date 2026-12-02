@@ -3,13 +3,14 @@ import { readFile, writeFile, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { refreshAccount } from '../src/oauth.ts'
-import { localizeError, localizeMessage, SiwcError } from '../src/errors.ts'
+import { localizeError, localizeMessage, SiwcError } from 'siwc-core/errors'
 import { pageLocale, localizeError as exportedLocalizeError } from '../src/index.ts'
 import { signedInStore, tempStore } from './store-fixture.ts'
+import { STORE_LOCK_WAIT_MS } from '../src/store.ts'
 import { SiwcAccountController } from '../src/client/account-controller.ts'
 import { SiwcAccountPanel } from '../src/client/card.tsx'
 import { en as cardEn, zh as cardZh } from '../src/client/locales.ts'
-import { formatMessage } from '../src/i18n.ts'
+import { formatMessage } from 'siwc-core/i18n'
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const tick = () => delay(0)
@@ -50,7 +51,7 @@ describe('release lifecycle boundaries (controlled, no real accounts)', () => {
     const store = tempStore()
     const lock = store.path + '.lock'
     await writeFile(lock, 'orphan-test\n', { mode: 0o600 })
-    vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(31_000)
+    vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(STORE_LOCK_WAIT_MS + 1000)
     try {
       const error = await store.markWelcomed().catch(value => value)
       expect(error).toBeInstanceOf(SiwcError)

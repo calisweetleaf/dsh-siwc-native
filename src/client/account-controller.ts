@@ -1,9 +1,9 @@
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SiwcAccountStatus } from '../account-types.ts'
+import type { SiwcAccountStatus } from 'siwc-core/account-types'
 import type { SiwcAccountRemote } from './account-remote.ts'
 import { SIWC_ACCOUNT_REMOTE } from './account-remote.ts'
-import { errorEn, matchErrorMessage, type ErrorMessageKey } from '../locales/errors.ts'
+import { errorEn, matchErrorMessage, type ErrorMessageKey } from 'siwc-core/locales/errors'
 
 /**
  * Panel state. `message` is the error's own (English) text; when the error is

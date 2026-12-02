@@ -1,0 +1,30 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "prompt_cache_key": "8ca9bfd43d61bf0ab214f1b75fb137479da5ed86dd0ab570d4fa70eb1594c268",
+    "store": false,
+    "stream": true
+  },
+  "sessionIdHeader": "8ca9bfd43d61bf0ab214f1b75fb137479da5ed86dd0ab570d4fa70eb1594c268",
+  "chunks": [
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "stop"
+      }
+    }
+  ]
+}

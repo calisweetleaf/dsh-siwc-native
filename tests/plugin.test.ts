@@ -147,6 +147,29 @@ describe('apply', () => {
     }
   })
 
+  it('rejects malformed modelOverrides before registering routes', () => {
+    for (const modelOverrides of [
+      { m: { contextWindow: 0 } },
+      { m: { contextWindow: 1.5 } },
+      { m: { efforts: ['mega'] } },
+      { ' ': { contextWindow: 1000 } },
+    ]) {
+      const mock = mockContext()
+      expect(() => apply(mock.ctx as never, { ...storeConfig(), modelOverrides })).toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }))
+      expect(mock.registerAdapter).not.toHaveBeenCalled()
+    }
+  })
+
+  it('accepts well-formed modelOverrides and re-validates them on settings writes', () => {
+    const mock = mockContext()
+    apply(mock.ctx as never, { ...storeConfig(), modelOverrides: { m: { contextWindow: 272000, efforts: ['low', 'high'] } } })
+    expect(mock.registerAdapter).toHaveBeenCalledTimes(1)
+    mock.injected['settings'](mock.ctx)
+    const hooks = mock.captured.hooks!
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', modelOverrides: { m: { efforts: ['mega'] } } })).toThrow(/unsupported reasoning effort/u)
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', modelOverrides: { m: { contextWindow: 1000 } } })).not.toThrow()
+  })
+
   it('accepts the public API origin and loopback hosts as token destinations', () => {
     for (const apiBaseUrl of ['https://api.openai.com/v1', 'https://API.openai.com:443/v1', 'http://127.0.0.1:8787/v1', 'http://[::1]:8080/v1', 'http://localhost:3000/v1']) {
       const mock = mockContext()

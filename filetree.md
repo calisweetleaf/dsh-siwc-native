@@ -1,7 +1,8 @@
-# File Tree: dsh-chatgpt-swic
+# File Tree: dsh-siwc-native
 
-**Generated:** 11/11/2026, 12:44:07 AM
-**Root Path:** `/home/daeron/ARNE-Labs/dsh-chatgpt-swic`
+**Generated:** 2026-12-02
+**Root Path:** `.` (repository root; `node_modules/`, `.git/` and packed `*.tgz` omitted)
+**Tracked files at generation:** 256
 
 ```
 ├── .github
@@ -16,51 +17,149 @@
 │   ├── locales
 │   │   ├── cli.d.ts
 │   │   ├── cli.js
-│   │   ├── errors.d.ts
-│   │   ├── errors.js
+│   │   ├── cli.js.map
 │   │   ├── pages.d.ts
-│   │   └── pages.js
+│   │   ├── pages.js
+│   │   └── pages.js.map
 │   ├── account-controller.d.ts
 │   ├── account-controller.js
-│   ├── account-types.d.ts
-│   ├── account-types.js
+│   ├── account-controller.js.map
 │   ├── adapter.d.ts
 │   ├── adapter.js
+│   ├── adapter.js.map
 │   ├── api-origin.d.ts
 │   ├── api-origin.js
+│   ├── api-origin.js.map
 │   ├── bin.d.ts
 │   ├── bin.js
+│   ├── bin.js.map
 │   ├── client.js
-│   ├── constants.d.ts
-│   ├── constants.js
+│   ├── client.js.map
 │   ├── doctor.d.ts
 │   ├── doctor.js
-│   ├── errors.d.ts
-│   ├── errors.js
-│   ├── i18n.d.ts
-│   ├── i18n.js
+│   ├── doctor.js.map
 │   ├── index.d.ts
 │   ├── index.js
+│   ├── index.js.map
 │   ├── jwt.d.ts
 │   ├── jwt.js
+│   ├── jwt.js.map
 │   ├── oauth.d.ts
 │   ├── oauth.js
+│   ├── oauth.js.map
 │   ├── pages.d.ts
 │   ├── pages.js
+│   ├── pages.js.map
+│   ├── platform-dsh.d.ts
+│   ├── platform-dsh.js
+│   ├── platform-dsh.js.map
+│   ├── prefix-fingerprint.d.ts
+│   ├── prefix-fingerprint.js
+│   ├── prefix-fingerprint.js.map
+│   ├── probe.d.ts
+│   ├── probe.js
+│   ├── probe.js.map
 │   ├── serialize.d.ts
 │   ├── serialize.js
+│   ├── serialize.js.map
 │   ├── sse.d.ts
 │   ├── sse.js
+│   ├── sse.js.map
 │   ├── store.d.ts
-│   └── store.js
+│   ├── store.js
+│   └── store.js.map
 ├── locale
 │   ├── en.json
 │   └── zh.json
-├── patches
-│   └── 2.5.0
-│       └── 0001-fix-cache-send-session-id-header-prompt_cache_key-fo.patch
+├── packages
+│   └── siwc-core
+│       ├── lib
+│       │   ├── core
+│       │   │   ├── account
+│       │   │   │   ├── session.d.ts
+│       │   │   │   ├── session.js
+│       │   │   │   └── session.js.map
+│       │   │   ├── engine
+│       │   │   │   ├── client.d.ts
+│       │   │   │   ├── client.js
+│       │   │   │   └── client.js.map
+│       │   │   ├── stream
+│       │   │   │   ├── events.d.ts
+│       │   │   │   ├── events.js
+│       │   │   │   ├── events.js.map
+│       │   │   │   ├── translator.d.ts
+│       │   │   │   ├── translator.js
+│       │   │   │   └── translator.js.map
+│       │   │   ├── wire
+│       │   │   │   ├── request.d.ts
+│       │   │   │   ├── request.js
+│       │   │   │   └── request.js.map
+│       │   │   ├── ir.d.ts
+│       │   │   ├── ir.js
+│       │   │   └── ir.js.map
+│       │   ├── locales
+│       │   │   ├── errors.d.ts
+│       │   │   ├── errors.js
+│       │   │   └── errors.js.map
+│       │   ├── account-types.d.ts
+│       │   ├── account-types.js
+│       │   ├── account-types.js.map
+│       │   ├── constants.d.ts
+│       │   ├── constants.js
+│       │   ├── constants.js.map
+│       │   ├── errors.d.ts
+│       │   ├── errors.js
+│       │   ├── errors.js.map
+│       │   ├── hasher.d.ts
+│       │   ├── hasher.js
+│       │   ├── hasher.js.map
+│       │   ├── i18n.d.ts
+│       │   ├── i18n.js
+│       │   ├── i18n.js.map
+│       │   ├── index.d.ts
+│       │   ├── index.js
+│       │   ├── index.js.map
+│       │   ├── oauth-types.d.ts
+│       │   ├── oauth-types.js
+│       │   ├── oauth-types.js.map
+│       │   ├── store-types.d.ts
+│       │   ├── store-types.js
+│       │   ├── store-types.js.map
+│       │   ├── thinking.d.ts
+│       │   ├── thinking.js
+│       │   └── thinking.js.map
+│       ├── src
+│       │   ├── core
+│       │   │   ├── account
+│       │   │   │   └── session.ts
+│       │   │   ├── engine
+│       │   │   │   └── client.ts
+│       │   │   ├── stream
+│       │   │   │   ├── events.ts
+│       │   │   │   └── translator.ts
+│       │   │   ├── wire
+│       │   │   │   └── request.ts
+│       │   │   └── ir.ts
+│       │   ├── locales
+│       │   │   └── errors.ts
+│       │   ├── account-types.ts
+│       │   ├── constants.ts
+│       │   ├── errors.ts
+│       │   ├── hasher.ts
+│       │   ├── i18n.ts
+│       │   ├── index.ts
+│       │   ├── oauth-types.ts
+│       │   ├── store-types.ts
+│       │   └── thinking.ts
+│       ├── LICENSE
+│       ├── package.json
+│       ├── README.md
+│       ├── README.zh-CN.md
+│       ├── tsconfig.build.json
+│       └── tsconfig.json
 ├── scripts
-│   └── build-client.mjs
+│   ├── build-client.mjs
+│   └── probe-wire.mjs
 ├── src
 │   ├── client
 │   │   ├── account-controller.ts
@@ -74,30 +173,79 @@
 │   │   └── locales.ts
 │   ├── locales
 │   │   ├── cli.ts
-│   │   ├── errors.ts
 │   │   └── pages.ts
 │   ├── account-controller.ts
-│   ├── account-types.ts
 │   ├── adapter.ts
 │   ├── api-origin.ts
 │   ├── bin.ts
-│   ├── constants.ts
 │   ├── doctor.ts
-│   ├── errors.ts
-│   ├── i18n.ts
 │   ├── index.ts
 │   ├── jwt.ts
 │   ├── oauth.ts
 │   ├── pages.ts
+│   ├── platform-dsh.ts
+│   ├── prefix-fingerprint.ts
+│   ├── probe.ts
 │   ├── serialize.ts
 │   ├── sse.ts
 │   └── store.ts
 ├── tests
+│   ├── golden
+│   │   ├── adapter-abort-midstream.json
+│   │   ├── adapter-auth-no-credentials.json
+│   │   ├── adapter-http-500.json
+│   │   ├── adapter-live-config-functions.json
+│   │   ├── adapter-malformed-tool-call.json
+│   │   ├── adapter-message-backfill.json
+│   │   ├── adapter-midstream-plan-usage-limit.json
+│   │   ├── adapter-midstream-rate-limit.json
+│   │   ├── adapter-midstream-server-error.json
+│   │   ├── adapter-null-data-typeless-completed.json
+│   │   ├── adapter-plan-not-granted.json
+│   │   ├── adapter-reasoning-text-separate-index.json
+│   │   ├── adapter-refusal-deltas.json
+│   │   ├── adapter-stream-closed-no-terminal.json
+│   │   ├── adapter-terminal-cancels-transport.json
+│   │   ├── adapter-text-stream-full-usage.json
+│   │   ├── adapter-tool-call-named.json
+│   │   ├── adapter-tool-delta-nameless.json
+│   │   ├── adapter-transport-read-failure.json
+│   │   ├── adapter-usage-sparse-completed.json
+│   │   ├── adapter-usage-sparse-incomplete.json
+│   │   ├── cache-encrypted-reasoning-replay.json
+│   │   ├── cache-no-replay-state.json
+│   │   ├── cache-session-header-absent.json
+│   │   ├── cache-session-header-long-id.json
+│   │   ├── cache-session-header-short-id.json
+│   │   ├── serialize-cache-key-absent.json
+│   │   ├── serialize-cache-key-session-id.json
+│   │   ├── serialize-reasoning-include-default.json
+│   │   ├── serialize-reasoning-include-high.json
+│   │   ├── serialize-reasoning-include-none.json
+│   │   ├── serialize-replay-history-other-model.json
+│   │   ├── serialize-replay-history-same-model.json
+│   │   ├── serialize-system-prompt-turn1.json
+│   │   ├── serialize-system-prompt-turn2.json
+│   │   ├── serialize-unsupported-file.json
+│   │   ├── serialize-unsupported-image.json
+│   │   ├── serialize-unsupported-nested-tool-result.json
+│   │   ├── unsupported-file-stream.json
+│   │   └── unsupported-image-stream.json
 │   ├── account-controller.test.ts
 │   ├── account-panel.test.ts
 │   ├── adapter.test.ts
+│   ├── admission-deadline.test.ts
+│   ├── architecture-walker.ts
+│   ├── architecture.test.ts
 │   ├── bundle-identity.test.ts
 │   ├── card-form.test.ts
+│   ├── core-client.test.ts
+│   ├── core-hasher.test.ts
+│   ├── core-image-carriage.test.ts
+│   ├── core-request.test.ts
+│   ├── core-session.test.ts
+│   ├── core-translator.test.ts
+│   ├── golden-capture.test.ts
 │   ├── i18n.test.ts
 │   ├── jwt.test.ts
 │   ├── lifecycle.test.ts
@@ -105,31 +253,41 @@
 │   ├── oauth.test.ts
 │   ├── package-metadata.test.ts
 │   ├── plugin.test.ts
+│   ├── prefix-fingerprint.test.ts
+│   ├── probe.test.ts
 │   ├── prompt-cache.test.ts
+│   ├── release-artifact.test.ts
 │   ├── release-boundaries.test.ts
+│   ├── reliability.test.ts
 │   ├── security.test.ts
 │   ├── serialize.test.ts
 │   ├── sse.test.ts
 │   ├── store-fixture.ts
 │   ├── support.ts
-│   └── unsupported-content.test.ts
+│   ├── thinking.test.ts
+│   ├── unsupported-content.test.ts
+│   └── vault-platform.test.ts
 ├── visual
 │   └── icon.svg
 ├── .gitignore
 ├── AGENTS.md
+├── CHANGELOG.md
+├── CHANGELOG.zh-CN.md
 ├── CONTEXT.md
-├── LICENSE
-├── MEMORY.md
-├── README.md
-├── README.zh-CN.md
+├── CONTRIBUTING.md
+├── CONTRIBUTING.zh-CN.md
 ├── cordis.patch.yml
 ├── filetree.md
+├── LICENSE
+├── MEMORY.md
 ├── package-lock.json
 ├── package.json
+├── README.md
+├── README.zh-CN.md
+├── SECURITY.md
+├── SECURITY.zh-CN.md
+├── tsconfig.build.json
 ├── tsconfig.client.json
 ├── tsconfig.json
 └── vitest.config.ts
 ```
-
----
-*Generated by FileTree Pro Extension*

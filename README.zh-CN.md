@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-[![npm 版本](https://img.shields.io/npm/v/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![npm 许可](https://img.shields.io/npm/l/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![GitHub 仓库](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-chatgpt-swic) [![XERJ 语料库贡献者](https://img.shields.io/badge/XERJ语料库-贡献者-8A2BE2)](https://hub.xerj.org/contributors/calisweetleaf)
+[![npm 版本](https://img.shields.io/npm/v/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![npm 许可](https://img.shields.io/npm/l/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![GitHub 仓库](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ 语料库贡献者](https://img.shields.io/badge/XERJ语料库-贡献者-8A2BE2)](https://hub.xerj.org/contributors/calisweetleaf)
 
 一个 DeepSeek Harness 插件：通过官方开源的 **Sign in with ChatGPT（SIWC）**
 流程，用**你自己的 ChatGPT Plus/Pro 套餐**服务模型调用。流程为动态 OAuth
@@ -123,7 +123,7 @@ JSON 输出、错误码、模型 slug 和 URL 始终不翻译，任何命令都�
 ## 线上协议
 
 适配器（`src/adapter.ts`）把 `serializeRequest` 的输出发送到 `POST /v1/responses`，
-并把 SSE 流转换为 harness 的数据块。序列化器通过“不发送”来落实套餐用量契约：
+并把 SSE 流转换为 harness 的数据块。核心线上协议构建器（`siwc-core`）通过“不发送”来落实套餐用量契约：
 
 - 每个请求都带 `store: false` 和 `stream: true`。
 - 系统提示词作为顶层 `instructions` 发送；system 消息会变成 instructions，
@@ -135,10 +135,32 @@ JSON 输出、错误码、模型 slug 和 URL 始终不翻译，任何命令都�
 - 提供方的 `subscription_sharing_*` 失败（准入阶段或流中途）会以通俗的错误信息呈现，
   并指向“管理用量”。
 
+## 架构
+
+本仓库是一个包含两个包的 npm workspace：
+
+- **`dsh-chatgpt-siwc`**（包根目录）——DeepSeek Harness 集成外壳：Cordis 插件
+  入口、`chatgpt` LLM 适配器、设置卡片与浏览器 bundle、OAuth/账户存储以及 CLI。
+  只有这个包会导入 DSH 主机 SDK（`@deepseek-ai/*`）。
+- **`siwc-core`**（`packages/siwc-core`）——可移植引擎：语义请求 IR、稳定的
+  流事件模型与 Responses SSE 转换器、思考平滑器、错误/i18n 闭包、账户/存储/oauth
+  类型契约、与主机无关的引擎客户端和账户会话，以及 Responses 线上协议构建器。
+  它**不含任何主机导入，也不含任何 `node:*` 导入**，因此同一套引擎可以运行在
+  Node、浏览器或其他运行时之上。
+
+主机以**引用方式**把真实的平台机制接入核心——存储/oauth 函数、`dsh-llm` 错误
+判定，以及平台哈希器（`node:crypto`）——而不是由核心重新实现它们。核心自带一个
+无依赖的纯 TS SHA-256 默认实现，与 `node:crypto` 逐字节一致，因此线上协议构建器的
+`prompt_cache_key` 和重放键在各运行时之间保持稳定。
+
+一个导入边界测试强制执行这一划分：核心包的允许列表为空（不含主机 SDK、不含
+`node:*`），主机外壳的 SDK 导入则被限制在一组具名、只减不增的集成文件内。golden
+固定装置钉住线上协议字节与流数据块，因此这次提取绝不改变模型所见的内容。
+
 ## 开发
 
 ```bash
-npm run build      # 服务端（tsconfig.build.json）+ 客户端 bundle（esbuild → lib/client.js）
+npm run build      # 核心（siwc-core）+ 服务端（tsconfig.build.json）+ 客户端 bundle（esbuild → lib/client.js）
 npm run typecheck  # 两个项目，noEmit
 npm test           # 先构建，再运行 vitest
 ```

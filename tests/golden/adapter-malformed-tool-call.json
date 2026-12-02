@@ -1,0 +1,26 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "tool-call"
+    },
+    {
+      "type": "tool-call-delta",
+      "index": 0,
+      "id": "",
+      "argumentsDelta": "{}"
+    }
+  ],
+  "error": {
+    "code": "MALFORMED_RESPONSE",
+    "message": "the provider returned a function call without its call_id or name"
+  }
+}

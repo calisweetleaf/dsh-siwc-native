@@ -27,48 +27,11 @@
  *
  * @module dsh-chatgpt-siwc/oauth
  */
-import { PLAN_SCOPE } from './constants.ts';
-import { AccountsStore } from './store.ts';
-import type { AccountRecord, CatalogModel } from './store.ts';
-export interface SiwcEndpoints {
-    authorizationEndpoint: string;
-    tokenEndpoint: string;
-    jwksUri: string;
-    revocationEndpoint?: string;
-}
-/** Test/embedding seam: override endpoints and fetch. Production uses discovery. */
-export interface SiwcOverrides {
-    /** Controlled tests/embeddings may shorten, never lengthen, the network deadline. */
-    httpTimeoutMs?: number;
-    endpoints?: SiwcEndpoints;
-    fetchFn?: typeof fetch;
-}
+import { PLAN_SCOPE } from 'siwc-core/constants';
+import type { AccountRecord, CatalogModel, SiwcAccountsStore } from './store.ts';
+import type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types';
 /** Resolve the live endpoints from the discovery document (cached), falling back to the documented values. */
 export declare function discoverEndpoints(overrides?: SiwcOverrides): Promise<SiwcEndpoints>;
-/** Human-facing sink for sign-in progress. */
-export interface LoginReporter {
-    line(text: string): void;
-    openUrl?(url: string): void;
-    /** Token-free progress marker; the host records the last one reached. */
-    stage?(stage: import('./account-types.ts').SiwcLoginStage): void;
-}
-export interface LoginOptions {
-    store: AccountsStore;
-    /** App name shown at first registration; use one name consistently across installs. */
-    agentNameHint: string;
-    /** Reauthorize this registered account instead of starting fresh. */
-    clientId?: string;
-    openBrowser?: boolean;
-    reporter?: LoginReporter;
-    signal?: AbortSignal;
-    overrides?: SiwcOverrides;
-}
-/** The outcome of one completed sign-in. */
-export interface LoginResult {
-    account: AccountRecord;
-    planGranted: boolean;
-    firstRegistration: boolean;
-}
 /** Open an https URL in the desktop browser; failures are reported, never fatal. */
 export declare function openUrlInBrowser(url: string, reporter?: LoginReporter): void;
 interface PendingAttempt {
@@ -128,20 +91,23 @@ export interface RefreshOptions {
  *   refresh token is exchanged and the rotated set is committed atomically
  *   before the lock is released.
  *
- * The lock hold is bounded: discovery runs before the lock, and the single
- * in-lock round trip is bounded by `HTTP_TIMEOUT_MS`. A failed exchange
- * commits nothing (the previous set stays intact), except a refresh token
- * the issuer refuses (`invalid_grant`/`invalid_token`), whose tokens are
+ * The lock hold is bounded: discovery runs before the lock, and the in-lock
+ * round trips (the token exchange, plus a JWKS fetch when the refreshed ID
+ * token is re-verified on a cache miss) are each bounded by `HTTP_TIMEOUT_MS`;
+ * `STORE_LOCK_WAIT_MS` covers them. A failed exchange, or a refreshed ID token
+ * that is invalid or names a different subject, commits nothing (the previous
+ * set stays intact), except a refresh token the issuer refuses with a
+ * documented terminal code (`requiresReauthentication`), whose tokens are
  * cleared under the same lock while the registration is kept.
  */
-export declare function refreshAccount(store: AccountsStore, clientId: string, overrides?: SiwcOverrides, options?: RefreshOptions): Promise<AccountRecord>;
+export declare function refreshAccount(store: SiwcAccountsStore, clientId: string, overrides?: SiwcOverrides, options?: RefreshOptions): Promise<AccountRecord>;
 /**
  * The access token for the active (or named) account, refreshing first
  * when it is expired or inside the skew window. Throws
  * `REAUTH_REQUIRED` / `MISSING_CREDENTIAL` SiwcErrors the adapter maps
  * onto harness error codes.
  */
-export declare function ensureAccessToken(store: AccountsStore, options?: {
+export declare function ensureAccessToken(store: SiwcAccountsStore, options?: {
     clientId?: string;
     forceRefresh?: boolean;
     overrides?: SiwcOverrides;
@@ -156,7 +122,7 @@ export declare function ensureAccessToken(store: AccountsStore, options?: {
  * transient failures; an unconfirmed revocation is reported, and the
  * user can always disconnect the app in ChatGPT settings instead.
  */
-export declare function logout(store: AccountsStore, options?: {
+export declare function logout(store: SiwcAccountsStore, options?: {
     clientId?: string;
     purge?: boolean;
     overrides?: SiwcOverrides;
@@ -166,15 +132,27 @@ export declare function logout(store: AccountsStore, options?: {
 }>;
 /** One model entry from the account's live catalog. */
 export type { CatalogModel } from './store.ts';
+export type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types';
 export declare function modelCatalogEndpoint(base?: string): string;
+/** One catalog fetch: the parsed picker rows plus the revalidation facts. */
+export interface CatalogFetch {
+    /** Parsed rows; empty when `notModified` (the stored catalog stands). */
+    models: CatalogModel[];
+    /** The response's ETag, when the server sent one. */
+    etag?: string;
+    /** True on 304: the catalog is unchanged since the offered ETag. */
+    notModified: boolean;
+}
 /**
  * The signed-in account's model catalog from `GET /v1/models` — this
  * flow's response is `{models: [{slug, display_name, visibility}]}`
  * or the standard public API `data[]` shape. For the SIWC catalog, only `visibility: "list"` entries
- * belong in a picker; server order is preserved.
+ * belong in a picker; server order is preserved. With `etag`, the request
+ * revalidates via `If-None-Match`; a 304 returns `notModified` without rows.
  */
 export declare function fetchModels(accessToken: string, overrides?: SiwcOverrides & {
     apiBaseUrl?: string;
     signal?: AbortSignal;
-}): Promise<CatalogModel[]>;
+    etag?: string;
+}): Promise<CatalogFetch>;
 export { PLAN_SCOPE };

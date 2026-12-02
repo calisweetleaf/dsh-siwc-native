@@ -1,7 +1,7 @@
 /** Package-owned typed Remote contract for the token-free account panel. */
 import { z } from 'zod'
 import type { RemoteResult, TypertRemoteContribution, TypertRemoteNamespace, TypertRemoteNamespaceMap } from '@deepseek-ai/dsh-typert-protocol'
-import type { SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from '../account-types.ts'
+import type { SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from 'siwc-core/account-types'
 
 const identity = () => z.object({ email: z.string().optional(), name: z.string().optional(), clientId: z.string(), scopes: z.array(z.string()), planGranted: z.boolean(), accessTokenExpiresAt: z.string().optional() }).strict()
 const attempt = () => z.object({ id: z.string(), phase: z.enum(['waiting', 'succeeded', 'failed', 'cancelled']), authorizationUrl: z.string().optional(), error: z.string().optional() }).strict()

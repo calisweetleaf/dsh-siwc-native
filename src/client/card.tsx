@@ -11,7 +11,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { useEffect, useRef } from 'react'
-import { MANAGE_USAGE_URL, RESPONSES_EFFORTS } from '../constants.ts'
+import { MANAGE_USAGE_URL, RESPONSES_EFFORTS } from 'siwc-core/constants'
 import type { SiwcCardActions } from './card-form.ts'
 import type { SiwcCardFace, SiwcCardState } from './controller.ts'
 import { errorLocaleKey, type SiwcCardLocaleKey } from './locales.ts'
@@ -23,7 +23,7 @@ export type SiwcCardProps =
   & InjectFace<SiwcCardFace>
 
 /** The card's copy reader, narrowed to this card's keys (`{name}` params interpolated by the host). */
-import { matchErrorMessage } from '../locales/errors.ts'
+import { matchErrorMessage } from 'siwc-core/locales/errors'
 
 type T = (key: SiwcCardLocaleKey, params?: Record<string, unknown>) => string
 
@@ -61,6 +61,8 @@ export function SiwcAccountPanel({ t, state, face }: { t: T; state: import('./ac
     <header><div><h3>{t('accountTitle')}</h3><p>{t('accountDescription')}</p></div><span className={status?.signedIn ? 'siwc-account-badge is-connected' : 'siwc-account-badge'}>{status?.signedIn ? t('connected') : t('disconnected')}</span></header>
     {state.loading ? <p role="status">{t('loading')}</p> : null}
     {status?.signedIn ? <div className="siwc-account-identity"><strong>{status.account?.name || status.account?.email || t('connected')}</strong>{status.account?.email && status.account.name ? <span>{status.account.email}</span> : null}<span>{status.account?.planGranted ? t('planReady') : t('planMissing')}</span></div> : null}
+
+    {status?.signedIn && status.account?.usage ? <p className="siwc-account-usage">{t('localBurn', { requests: status.account.usage.requests, input: status.account.usage.inputTokens, cached: status.account.usage.cacheReadTokens, output: status.account.usage.outputTokens })} <span>{t('localBurnNote')}</span> <a href={MANAGE_USAGE_URL} target="_blank" rel="noreferrer">{t('manageUsage')}</a></p> : null}
     {pending ? <div className="siwc-account-pending"><p>{t('waitingForSignIn')}</p>{status?.attempt?.authorizationUrl ? <a href={status.attempt.authorizationUrl} target="_blank" rel="noreferrer">{t('openSignIn')}</a> : null}<button type="button" onClick={face.cancel} disabled={state.busy}>{t('cancelSignIn')}</button></div> : null}
     {status?.attempt?.phase === 'failed' && !state.message && !state.messageKey ? <p role="alert" className="siwc-account-error">{failure ? t(errorLocaleKey(failure.key), failure.params) : t('signInFailed')}</p> : null}
     {status?.attempt?.phase === 'failed' && status.attempt.stage ? <p className="siwc-account-stage">{t('failedAt', { stage: t(stageKey(status.attempt.stage)) })}{status.attempt.code ? ` · ${status.attempt.code}` : ''}</p> : null}

@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { CALLBACK_DEADLINE_MS, FALLBACK_ENDPOINTS, ISSUER, RESOURCE } from '../src/constants.ts'
+import { CALLBACK_DEADLINE_MS, FALLBACK_ENDPOINTS, ISSUER, RESOURCE } from 'siwc-core/constants'
 import { discoverEndpoints, fetchModels, login, logout, refreshAccount } from '../src/oauth.ts'
 import type { LoginReporter, SiwcEndpoints } from '../src/oauth.ts'
 import { AccountsStore, applyTokens, isSignedIn, planGranted } from '../src/store.ts'
@@ -61,7 +61,7 @@ function fakeProvider(options: {
         refresh_token: 'rt-1',
         id_token: harness.signToken({
           iss: ISSUER,
-          aud: 'oaiapp_issued',
+          aud: seen.token.client_id ?? 'oaiapp_issued',
           sub: options.subject ?? 'user-1',
           email: 'user@example.com',
           exp: Math.floor(Date.now() / 1000) + 600,
@@ -128,16 +128,34 @@ describe('login (zh)', () => {
     expect(page).toContain('<html lang="zh-CN">')
     expect(page).toContain('登录成功')
   })
-  it('localizes the immediate failure page', async () => {
+  it('ignores a wrong-state callback, keeps listening, then completes in Chinese', async () => {
+    const store = tempStore()
+    const provider = fakeProvider()
     const capture = urlCapture()
-    const loginPromise = login({ store: tempStore(), agentNameHint: 'T', openBrowser: false, reporter: capture.reporter, overrides: { endpoints: ENDPOINTS, fetchFn: vi.fn() } })
+    const loginPromise = login({ store, agentNameHint: 'T', openBrowser: false, reporter: capture.reporter, overrides: { endpoints: ENDPOINTS, fetchFn: provider.fetchFn } })
     const authUrl = await capture.url
-    const rejection = expect(loginPromise).rejects.toMatchObject({ code: 'AUTHORIZATION_FAILED' })
-    const response = await fetch(`${callbackUrlOf(authUrl)}?code=c&state=wrong`, { headers: { 'accept-language': 'zh-CN' } })
-    const html = await response.text()
+    provider.setNonce(authUrl.searchParams.get('nonce') ?? 'unset')
+    const settled = loginPromise.then(
+      (result) => ({ ok: true as const, result }),
+      (error) => ({ ok: false as const, error }),
+    )
+    // A mismatched state renders the localized notice but does NOT settle.
+    const wrong = await fetch(`${callbackUrlOf(authUrl)}?code=c&state=wrong`, { headers: { 'accept-language': 'zh-CN' } })
+    const wrongHtml = await wrong.text()
+    expect(wrong.status).toBe(400)
+    expect(wrongHtml).toContain('<html lang="zh-CN">')
+    expect(wrongHtml).toContain('登录回调的 state 与本次尝试不匹配')
+    // The legitimate callback still completes the same attempt, in Chinese.
+    const page = await fetch(
+      `${callbackUrlOf(authUrl)}?code=code-1&state=${authUrl.searchParams.get('state')}`
+      + `&client_id=oaiapp_issued&scope=${encodeURIComponent('openid chatgpt.tokens.use.direct')}`,
+      { headers: { 'accept-language': 'zh-CN,zh;q=0.9' } },
+    )
+    const outcome = await settled
+    expect(outcome.ok).toBe(true)
+    const html = await page.text()
     expect(html).toContain('<html lang="zh-CN">')
-    expect(html).toContain('登录回调的 state 与本次尝试不匹配')
-    await rejection
+    expect(html).toContain('登录成功')
   })
 })
 
@@ -232,6 +250,39 @@ describe('login', () => {
     await expect(settled).resolves.toMatchObject({ ok: false, error: { code: 'AUTHORIZATION_FAILED' } })
   })
 
+  it('keeps id_token_hint out of the browser-opened URL (argv handoff)', async () => {
+    const store = tempStore()
+    const provider = fakeProvider()
+    await runLogin(store, provider)
+    const stored = await store.account('oaiapp_issued')
+    expect(stored?.id_token).toBeDefined()
+
+    const capture = urlCapture()
+    const opened: string[] = []
+    const reporter: LoginReporter = { ...capture.reporter, openUrl: (url: string) => { opened.push(url) } }
+    const loginPromise = login({
+      store,
+      agentNameHint: 'Test Agent',
+      clientId: 'oaiapp_issued',
+      reporter,
+      overrides: { endpoints: ENDPOINTS, fetchFn: provider.fetchFn },
+    })
+    const authUrl = await capture.url
+    // The browser handoff carries no id_token_hint and no stored ID token,
+    // but keeps the non-secret login_hint for account pre-selection.
+    expect(opened).toHaveLength(1)
+    expect(opened[0]).not.toContain('id_token_hint')
+    expect(opened[0]).not.toContain(stored!.id_token!)
+    expect(new URL(opened[0]).searchParams.get('login_hint')).toBe('user@example.com')
+    const settled = loginPromise.then(
+      () => ({ ok: true as const }),
+      (error) => ({ ok: false as const, error }),
+    )
+    const response = await fetch(`${callbackUrlOf(authUrl)}?error=access_denied&state=${authUrl.searchParams.get('state')}`)
+    expect(response.status).toBe(400)
+    await expect(settled).resolves.toMatchObject({ ok: false, error: { code: 'AUTHORIZATION_FAILED' } })
+  })
+
   it('refuses a reauthorization whose identity does not match', async () => {
     const store = tempStore()
     const provider = fakeProvider()
@@ -241,22 +292,36 @@ describe('login', () => {
       .rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' })
   })
 
-  it('rejects a callback whose state did not originate this attempt', async () => {
+  it('ignores a wrong-state callback and keeps listening for the real one', async () => {
     const store = tempStore()
+    const provider = fakeProvider()
     const capture = urlCapture()
     const loginPromise = login({
       store,
       agentNameHint: 'Test Agent',
       openBrowser: false,
       reporter: capture.reporter,
-      overrides: { endpoints: ENDPOINTS, fetchFn: vi.fn() },
+      overrides: { endpoints: ENDPOINTS, fetchFn: provider.fetchFn },
     })
     const authUrl = await capture.url
-    const loginRejection = expect(loginPromise).rejects.toMatchObject({ code: 'AUTHORIZATION_FAILED' })
-    const response = await fetch(`${callbackUrlOf(authUrl)}?code=c&state=wrong`)
-    expect(response.status).toBe(400)
-    expect(await response.text()).toContain("Sign-in didn't complete")
-    await loginRejection
+    provider.setNonce(authUrl.searchParams.get('nonce') ?? 'unset')
+    const settled = loginPromise.then(
+      (result) => ({ ok: true as const, result }),
+      (error) => ({ ok: false as const, error }),
+    )
+    // A foreign state is rejected at the page level but never settles login.
+    const wrong = await fetch(`${callbackUrlOf(authUrl)}?code=c&state=wrong`)
+    expect(wrong.status).toBe(400)
+    expect(await wrong.text()).toContain("Sign-in didn't complete")
+    // Still listening: the genuine callback completes the attempt.
+    const page = await fetch(
+      `${callbackUrlOf(authUrl)}?code=code-1&state=${authUrl.searchParams.get('state')}`
+      + `&client_id=oaiapp_issued&scope=${encodeURIComponent('openid chatgpt.tokens.use.direct')}`,
+    )
+    const outcome = await settled
+    expect(outcome.ok).toBe(true)
+    expect(await page.text()).toContain("You're signed in")
+    expect(isSignedIn(await store.account('oaiapp_issued'))).toBe(true)
   })
 
   it('times out when the browser never returns to the callback listener', async () => {
@@ -353,7 +418,7 @@ describe('login', () => {
 describe('refreshAccount', () => {
   it('replaces the token set atomically when the access token is stale', async () => {
     const store = tempStore()
-    await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'user-1' }))
     const provider = fakeProvider()
     const account = await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn })
     expect(account.access_token).toBe('at-1')
@@ -378,6 +443,149 @@ describe('refreshAccount', () => {
     const saved = await store.account('oaiapp_test')
     expect(isSignedIn(saved)).toBe(false)
     expect(saved!.client_id).toBe('oaiapp_test')
+  })
+
+  for (const code of ['invalid_token', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']) {
+    it(`ends the renewable session on the documented terminal code ${code}`, async () => {
+      const store = tempStore()
+      await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+      const provider = fakeProvider({ tokenStatus: 400, tokenError: code })
+      await expect(refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }))
+        .rejects.toMatchObject({ code: 'REAUTH_REQUIRED' })
+      const saved = await store.account('oaiapp_test')
+      expect(isSignedIn(saved)).toBe(false)
+      expect(saved!.client_id).toBe('oaiapp_test')
+    })
+  }
+
+  it('leaves the stored set intact when a refresh fails with a non-terminal code', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+    const provider = fakeProvider({ tokenStatus: 503, tokenError: 'server_error' })
+    await expect(refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }))
+      .rejects.toMatchObject({ code: 'server_error' })
+    const saved = await store.account('oaiapp_test')
+    expect(saved!.access_token).toBe('at-1')
+    expect(saved!.refresh_token).toBe('rt-1')
+    expect(isSignedIn(saved)).toBe(true)
+  })
+
+  it('re-verifies the refreshed ID token and keeps the stored subject', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'user-1' }))
+    const provider = fakeProvider()
+    const account = await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn })
+    expect(account.subject).toBe('user-1')
+    expect((await store.account('oaiapp_test'))!.subject).toBe('user-1')
+  })
+
+  it('refuses a refresh whose ID token names a different subject, leaving the stored set intact', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'user-1' }))
+    const before = await store.account('oaiapp_test')
+    const provider = fakeProvider({ subject: 'user-2' })
+    await expect(refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }))
+      .rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' })
+    const saved = await store.account('oaiapp_test')
+    expect(saved!.access_token).toBe(before!.access_token)
+    expect(saved!.refresh_token).toBe(before!.refresh_token)
+    expect(saved!.subject).toBe('user-1')
+  })
+
+  it('refuses a refresh whose ID token is not a valid JWT, leaving the stored set intact', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      if (String(input) === ENDPOINTS.tokenEndpoint) {
+        return jsonResponse({ access_token: 'at-2', refresh_token: 'rt-2', id_token: 'not-a-jwt', token_type: 'bearer', expires_in: 3600 })
+      }
+      return jsonResponse({})
+    }) as typeof fetch
+    await expect(refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn }))
+      .rejects.toMatchObject({ code: 'INVALID_ID_TOKEN' })
+    const saved = await store.account('oaiapp_test')
+    expect(saved!.access_token).toBe('at-1')
+    expect(saved!.refresh_token).toBe('rt-1')
+  })
+
+  it('accepts a refresh response that omits the ID token, keeping the stored identity', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'sub-1' }))
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      if (String(input) === ENDPOINTS.tokenEndpoint) {
+        return jsonResponse({ access_token: 'at-2', refresh_token: 'rt-2', token_type: 'bearer', expires_in: 3600 })
+      }
+      return jsonResponse({})
+    }) as typeof fetch
+    const account = await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn })
+    expect(account.access_token).toBe('at-2')
+    expect(account.subject).toBe('sub-1')
+    expect((await store.account('oaiapp_test'))!.subject).toBe('sub-1')
+  })
+
+  it('skips a non-forced refresh while earliest_refresh_at is in the future and the token is still valid', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: 120, earliestRefreshAt: (Date.now() + 60_000) / 1000 }))
+    const provider = fakeProvider()
+    const account = await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }, { force: false })
+    expect(account.access_token).toBe('at-1')
+    expect(provider.seen.token).toBeUndefined()
+    expect((await store.account('oaiapp_test'))!.access_token).toBe('at-1')
+  })
+
+  it('raises a retryable REFRESH_NOT_READY when expired but earliest_refresh_at is in the future', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, earliestRefreshAt: (Date.now() + 60_000) / 1000 }))
+    const provider = fakeProvider()
+    const error = await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }, { force: false }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: 'REFRESH_NOT_READY' })
+    expect((error as { retryAfterMs?: number }).retryAfterMs).toBeGreaterThan(0)
+    expect(provider.seen.token).toBeUndefined()
+    const saved = await store.account('oaiapp_test')
+    expect(saved!.access_token).toBe('at-1')
+    expect(saved!.refresh_token).toBe('rt-1')
+  })
+
+  it('lets a forced refresh bypass earliest_refresh_at', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'user-1', earliestRefreshAt: (Date.now() + 60_000) / 1000 }))
+    const provider = fakeProvider()
+    await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }, { force: true })
+    expect(provider.seen.token).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'rt-1' })
+  })
+
+  it('refreshes normally once earliest_refresh_at has passed', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10, subject: 'user-1', earliestRefreshAt: (Date.now() - 1000) / 1000 }))
+    const provider = fakeProvider()
+    await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn: provider.fetchFn }, { force: false })
+    expect(provider.seen.token).toMatchObject({ grant_type: 'refresh_token' })
+  })
+
+  it('persists earliest_refresh_at given as epoch seconds, normalized to ms', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      if (String(input) === ENDPOINTS.tokenEndpoint) {
+        return jsonResponse({ access_token: 'at-2', refresh_token: 'rt-2', token_type: 'bearer', expires_in: 3600, earliest_refresh_at: 1_800_000_000 })
+      }
+      return jsonResponse({})
+    }) as typeof fetch
+    await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn })
+    expect((await store.account('oaiapp_test'))!.earliest_refresh_at).toBe(1_800_000_000_000)
+  })
+
+  it('persists earliest_refresh_at given as an ISO date, normalized to ms', async () => {
+    const store = tempStore()
+    await store.saveSignIn(accountRecord({ expiresIn: -10 }))
+    const fetchFn = (async (input: RequestInfo | URL) => {
+      if (String(input) === ENDPOINTS.tokenEndpoint) {
+        return jsonResponse({ access_token: 'at-2', refresh_token: 'rt-2', token_type: 'bearer', expires_in: 3600, earliest_refresh_at: '2027-01-01T00:00:00Z' })
+      }
+      return jsonResponse({})
+    }) as typeof fetch
+    await refreshAccount(store, 'oaiapp_test', { endpoints: ENDPOINTS, fetchFn })
+    expect((await store.account('oaiapp_test'))!.earliest_refresh_at).toBe(Date.parse('2027-01-01T00:00:00Z'))
   })
 })
 
@@ -450,7 +658,7 @@ describe('discoverEndpoints', () => {
 
 describe('fetchModels', () => {
   it('accepts the standard public API catalog without losing model IDs', async () => {
-    await expect(fetchModels('at-1', { fetchFn: async () => jsonResponse({ data: [{ id: 'model-a' }, { id: 'model-b' }] }) })).resolves.toEqual([{ slug: 'model-a', displayName: 'model-a' }, { slug: 'model-b', displayName: 'model-b' }])
+    await expect(fetchModels('at-1', { fetchFn: async () => jsonResponse({ data: [{ id: 'model-a' }, { id: 'model-b' }] }) })).resolves.toEqual({ models: [{ slug: 'model-a', displayName: 'model-a', raw: { id: 'model-a' } }, { slug: 'model-b', displayName: 'model-b', raw: { id: 'model-b' } }], etag: undefined, notModified: false })
   })
   it('reports malformed catalogs instead of silently returning an empty picker', async () => {
     await expect(fetchModels('at-1', { fetchFn: async () => jsonResponse({ unexpected: [] }) })).rejects.toMatchObject({ code: 'INVALID_MODEL_CATALOG' })
@@ -467,10 +675,68 @@ describe('fetchModels', () => {
         ],
       })
     }
-    await expect(fetchModels('at-1', { apiBaseUrl: 'http://127.0.0.1:8787/v1', fetchFn })).resolves.toEqual([
-      { slug: 'gpt-test', displayName: 'GPT Test' },
-    ])
+    await expect(fetchModels('at-1', { apiBaseUrl: 'http://127.0.0.1:8787/v1', fetchFn })).resolves.toEqual({
+      models: [{ slug: 'gpt-test', displayName: 'GPT Test', raw: { slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' } }],
+      etag: undefined,
+      notModified: false,
+    })
     expect(requests).toEqual(['http://127.0.0.1:8787/v1/models'])
+  })
+
+  it('revalidates with If-None-Match and reports a 304 as not modified', async () => {
+    const seen: unknown[] = []
+    const fetchFn: typeof fetch = async (_input, init) => {
+      seen.push(init?.headers)
+      return new Response(null, { status: 304, headers: { etag: 'W/"v2"' } })
+    }
+    await expect(fetchModels('at-1', { etag: 'W/"v1"', fetchFn })).resolves.toEqual({ models: [], etag: 'W/"v2"', notModified: true })
+    expect((seen[0] as Record<string, string>)['if-none-match']).toBe('W/"v1"')
+  })
+
+  it('a 304 without a fresh ETag keeps the offered one', async () => {
+    const fetchFn: typeof fetch = async () => new Response(null, { status: 304 })
+    await expect(fetchModels('at-1', { etag: 'W/"v1"', fetchFn })).resolves.toEqual({ models: [], etag: 'W/"v1"', notModified: true })
+  })
+
+  it('returns the response ETag alongside the parsed rows', async () => {
+    const fetchFn: typeof fetch = async () => new Response(JSON.stringify({ data: [{ id: 'model-a' }] }), { status: 200, headers: { 'content-type': 'application/json', etag: 'W/"v1"' } })
+    await expect(fetchModels('at-1', { fetchFn })).resolves.toEqual({ models: [{ slug: 'model-a', displayName: 'model-a', raw: { id: 'model-a' } }], etag: 'W/"v1"', notModified: false })
+  })
+
+  it('persists disclosed capacity facts and the untouched raw row', async () => {
+    const row = { slug: 'big-model', display_name: 'Big', visibility: 'list', context_window: 272000, input_modalities: ['text', 'image'], support_verbosity: true, default_verbosity: 'medium', priority: 3, future_field: { nested: 1 } }
+    const fetchFn: typeof fetch = async () => jsonResponse({ models: [row] })
+    const { models } = await fetchModels('at-1', { fetchFn })
+    expect(models[0]).toMatchObject({ contextWindow: 272000, inputModalities: ['text', 'image'], supportsVerbosity: true, defaultVerbosity: 'medium', priority: 3 })
+    expect(models[0]!.raw).toEqual(row)
+  })
+
+  it('omits capacity facts the listing does not disclose or sends malformed', async () => {
+    const fetchFn: typeof fetch = async () => jsonResponse({ models: [
+      { slug: 'plain', visibility: 'list' },
+      { slug: 'zero-window', visibility: 'list', context_window: 0 },
+      { slug: 'frac-window', visibility: 'list', context_window: 1.5 },
+      { slug: 'string-window', visibility: 'list', context_window: 'big', input_modalities: 'text', support_verbosity: 'yes', priority: 'high' },
+    ] })
+    const { models } = await fetchModels('at-1', { fetchFn })
+    expect(models.map(m => m.slug)).toEqual(['plain', 'zero-window', 'frac-window', 'string-window'])
+    for (const row of models) {
+      expect(row.contextWindow).toBeUndefined()
+      expect(row.inputModalities).toBeUndefined()
+      expect(row.supportsVerbosity).toBeUndefined()
+      expect(row.priority).toBeUndefined()
+      expect(row.raw).toBeDefined()
+    }
+  })
+
+  it('omits If-None-Match when no ETag is offered', async () => {
+    let headers: Record<string, string> | undefined
+    const fetchFn: typeof fetch = async (_input, init) => {
+      headers = init?.headers as Record<string, string>
+      return jsonResponse({ data: [] })
+    }
+    await fetchModels('at-1', { fetchFn })
+    expect(headers).toEqual({ authorization: 'Bearer at-1' })
   })
 })
 

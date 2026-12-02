@@ -5,43 +5,67 @@
  *
  * The adapter never signs anyone in — interactive login belongs to the
  * CLI and the settings surface. It only uses stored credentials:
- * `ensureAccessToken` refreshes a near-expiry token non-interactively,
- * and a missing/revoked credential fails as an `AUTH` LlmError naming
- * the fix. Plan usage is checked from the account's granted scopes
- * before any request is sent; identity alone never enables a call.
+ * the core engine client's auth gate refreshes a near-expiry token
+ * non-interactively, and a missing/revoked credential fails as an `AUTH`
+ * LlmError naming the fix. Plan usage is checked from the account's granted
+ * scopes before any request is sent; identity alone never enables a call.
  *
- * Stream translation: Responses SSE events become harness StreamChunks —
- * text and reasoning deltas open text/reasoning blocks, function-call
- * argument deltas open tool-call blocks, `response.completed` yields
- * usage (input tokens reported uncached, per the TokenUsage contract)
- * and the finish chunk. Provider failures — including the
- * `subscription_sharing_*` family, before or mid-stream — surface as
- * LlmErrors carrying the plain-language explanation from errors.ts.
+ * M6: the auth gate, catalog cache/bootstrap, resolveModel data, admission
+ * classification and request-header construction live in the host-free core
+ * engine client (`core/engine/client.ts`); this adapter is the host shell that
+ * wires the real store/oauth/dsh-llm mechanisms into it by reference, builds the
+ * wire body, and maps core data/events/errors onto the harness vocabulary.
+ *
+ * Stream translation: Responses SSE events are lifted into the portable
+ * core translator (`core/stream/translator.ts`), which emits `SiwcEvent`s;
+ * this adapter maps them to harness StreamChunks — text and reasoning
+ * deltas open text/reasoning blocks, function-call argument deltas open
+ * tool-call blocks, `response.completed` yields usage (input tokens
+ * reported uncached, per the TokenUsage contract) and the finish chunk.
+ * Provider failures — including the `subscription_sharing_*` family,
+ * before or mid-stream — surface as LlmErrors carrying the plain-language
+ * explanation from errors.ts.
  *
  * @module dsh-chatgpt-siwc/adapter
  */
 
-import { attributionHeaders, LlmAdapter, LlmError, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { attributionHeaders, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmAdapter, LlmError, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId, resolveRetryPolicy, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
   GenerateOptions,
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
+  ModelModality,
   ReplayEnvelope,
+  ResolvedRetryPolicy,
+  RetryPolicyConfig,
   StreamChunk,
   TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import { tokenApiUrl } from './api-origin.ts'
-import { API_BASE_URL } from './constants.ts'
-import { describeSubscriptionError, isSubscriptionError, isUsageLimitError, SiwcError } from './errors.ts'
+import { API_BASE_URL } from 'siwc-core/constants'
+import { describeSubscriptionError, isSubscriptionError, isUsageLimitError, SiwcError } from 'siwc-core/errors'
 import { ensureAccessToken, fetchModels, modelCatalogEndpoint } from './oauth.ts'
-import type { SiwcOverrides } from './oauth.ts'
-import { replayKey, serializeRequest } from './serialize.ts'
-import type { SiwcReplayBlock, SiwcReplayResponse } from './serialize.ts'
+import { replayKey, SERIALIZABLE_INPUT_MODALITIES, serializeRequest } from './serialize.ts'
+import { SiwcClient } from 'siwc-core/core/engine/client'
+import type { SiwcAdmissionFailure } from 'siwc-core/core/engine/client'
+import { ResponsesTranslator } from 'siwc-core/core/stream/translator'
+import type { SiwcEvent, SiwcFinalBlock, SiwcUsage } from 'siwc-core/core/stream/events'
+import type { SiwcReplayRecord } from 'siwc-core/core/ir'
+import { PrefixCacheTracker } from './prefix-fingerprint.ts'
+import type { PrefixCacheRecord } from './prefix-fingerprint.ts'
 import { parseSseEvents, SseIdleTimeoutError } from './sse.ts'
 import { isSignedIn, planGranted } from './store.ts'
 import type { AccountRecord, AccountsStore, CatalogModel } from './store.ts'
+
+/** One user-declared metadata correction for a model id (design §2.4). */
+export interface ModelOverride {
+  /** Context window declared when the catalog does not disclose one. */
+  contextWindow?: number
+  /** Efforts offered when the catalog does not disclose any. */
+  efforts?: string[]
+}
 
 export interface SiwcAdapterOptions {
   /** Account store holding SIWC registrations; a provider keeps it live with config. */
@@ -50,66 +74,84 @@ export interface SiwcAdapterOptions {
   apiBaseUrl?: string | (() => string | undefined)
   /** Reasoning effort materialized when a call names none; a provider keeps it live. */
   reasoningEffort?: string | (() => string | undefined)
+  /** Per-model metadata corrections; fills catalog silences, never contradicts a disclosed fact. */
+  modelOverrides?: Record<string, ModelOverride> | (() => Record<string, ModelOverride> | undefined)
   /** Maximum silence between stream bytes. Defaults to two minutes. */
   streamIdleTimeoutMs?: number | (() => number | undefined)
   /** Test/embedding seam: override fetch. */
   fetchFn?: typeof fetch
+  /** Diagnostic sink: per-request prefix fingerprint + cached_tokens; never alters the wire body or stream. */
+  prefixLog?: (record: PrefixCacheRecord) => void
+  /** Provider-owned request-retry policy; the host (dsh-llm-retry) executes it. Omission selects the normal defaults. */
+  retryPolicy?: RetryPolicyConfig
 }
 
 /** Display name of the one provider route this adapter serves. */
 export const PROVIDER_DISPLAY_NAME = 'ChatGPT (Sign in with ChatGPT)'
 
-interface ResponsesUsage {
-  input_tokens?: number
-  output_tokens?: number
-  total_tokens?: number
-  input_tokens_details?: { cached_tokens?: number }
-  output_tokens_details?: { reasoning_tokens?: number }
+// Wire payload + block-state types moved to core/stream/translator.ts (M5).
+
+/** Map this plugin's own SiwcError codes onto the harness failure taxonomy.
+ * Unmapped codes become UNKNOWN; the original SiwcError (with its code) is
+ * preserved as the cause. */
+function siwcFailureCode(code: string): 'ABORTED' | 'AUTH' | 'INVALID_CONFIG' | 'INVALID_CATALOG' | 'INVALID_CREDENTIAL' | 'MISSING_CREDENTIAL' | 'SERVER' | 'TIMEOUT' | 'TRANSPORT' | 'UNKNOWN' {
+  switch (code) {
+    case 'ABORTED': return 'ABORTED'
+    case 'INVALID_CONFIG': return 'INVALID_CONFIG'
+    case 'NETWORK_TIMEOUT': return 'TIMEOUT'
+    case 'INVALID_MODEL_CATALOG': return 'INVALID_CATALOG'
+    case 'INVALID_ID_TOKEN':
+    case 'IDENTITY_MISMATCH':
+    case 'CLIENT_ID_MISMATCH': return 'INVALID_CREDENTIAL'
+    case 'JWKS_FETCH_FAILED': return 'TRANSPORT'
+    case 'TOKEN_EXCHANGE_FAILED': return 'AUTH'
+    case 'REFRESH_NOT_READY': return 'SERVER'
+    case 'UNKNOWN_ACCOUNT': return 'MISSING_CREDENTIAL'
+    default: return 'UNKNOWN'
+  }
 }
 
-interface ResponsesEventPayload {
-  type?: string
-  output_index?: number
-  delta?: string
-  item?: {
-    type?: string
-    call_id?: string
-    id?: string
-    name?: string
-    arguments?: string
-    content?: { type?: string; text?: string; refusal?: string }[]
-    summary?: { type?: string; text?: string }[]
-    encrypted_content?: string
-  }
-  response?: {
-    usage?: ResponsesUsage
-    error?: { code?: string; message?: string }
-    incomplete_details?: { reason?: string }
-    output?: NonNullable<ResponsesEventPayload['item']>[]
-  }
-  code?: string
-  message?: string
+/** Classify a provider wire code / HTTP status into the harness taxonomy so
+ * the host retry policy can route on it. 5xx/408 map to retryable SERVER; other
+ * unclassified statuses keep the canonical `HTTP_<status>` form; the wire code
+ * stays in the message fallback. */
+function providerFailureCode(code: string | undefined, status?: number): 'RATE_LIMIT' | 'SERVER' | 'MALFORMED_RESPONSE' | 'UNKNOWN' | `HTTP_${number}` {
+  if (code === 'rate_limit_exceeded') return 'RATE_LIMIT'
+  if (code === 'server_error') return 'SERVER'
+  if (code === 'MALFORMED_TOOL_CALL') return 'MALFORMED_RESPONSE'
+  if (status !== undefined) return status >= 500 || status === 408 ? 'SERVER' : `HTTP_${status}`
+  return 'UNKNOWN'
 }
 
-interface BlockState {
-  index: number
-  kind: 'text' | 'reasoning' | 'tool-call'
-  started: boolean
-  ended: boolean
-  text: string
-  /** Opaque reasoning payload for replay under store:false. */
-  encrypted?: string
-  summary?: { type: 'summary_text'; text: string }[]
-  callId?: string
-  name?: string
-  args: string
+/** Whether a raw failure is a transport/network fault the host should retry (F1). */
+function isTransportError(err: unknown): boolean {
+  if (err instanceof TypeError) return true
+  const codes = [(err as { code?: unknown })?.code, (err as { cause?: { code?: unknown } })?.cause?.code]
+  return codes.some(c => typeof c === 'string' && (/^UND_ERR_/u.test(c) || ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN'].includes(c)))
+}
+
+/** Combine the caller's signal with an internal deadline, losing neither. */
+function composeSignal(caller: AbortSignal | undefined, internal: AbortSignal): AbortSignal {
+  return caller === undefined ? internal : AbortSignal.any([caller, internal])
+}
+
+/**
+ * A fetch that failed before any HTTP header arrived. Whether the POST reached
+ * the provider is unknown, so it is never retried: a second send could spend
+ * plan usage twice. The only distinction the caller needs is whether the wait
+ * expired or the connection itself failed.
+ */
+function preHeaderFailure(err: unknown, timedOut: boolean, timeoutMs: number): LlmError {
+  return timedOut
+    ? new LlmError(`timed out after ${timeoutMs} ms waiting for the Responses HTTP headers`, 'TIMEOUT', { cause: err })
+    : new LlmError('could not connect to the Responses API before receiving HTTP headers', 'TRANSPORT', { cause: err })
 }
 
 /** Map any failure onto the harness error vocabulary. */
 function toLlmError(err: unknown): LlmError {
   if (err instanceof LlmError) return err
   if (err instanceof SseIdleTimeoutError) {
-    return new LlmError(err.message, 'PROVIDER_ERROR', { cause: err })
+    return new LlmError(err.message, 'TIMEOUT', { cause: err })
   }
   if (err instanceof SiwcError) {
     if (err.code === 'PLAN_NOT_GRANTED') {
@@ -124,9 +166,13 @@ function toLlmError(err: unknown): LlmError {
         { cause: err },
       )
     }
-    return new LlmError(err.message, err.code, { cause: err })
+    return new LlmError(err.message, siwcFailureCode(err.code), {
+      cause: err,
+      ...(err.retryAfterMs !== undefined ? { providerRetryAfterMs: err.retryAfterMs } : {}),
+    })
   }
-  return new LlmError(err instanceof Error ? err.message : String(err), 'PROVIDER_ERROR', { cause: err })
+  if (isTransportError(err)) return new LlmError(err instanceof Error ? err.message : String(err), 'TRANSPORT', { cause: err })
+  return new LlmError(err instanceof Error ? err.message : String(err), 'UNKNOWN', { cause: err })
 }
 
 /** A provider-side failure (Responses error body or stream error event). */
@@ -134,34 +180,116 @@ function providerError(code: string | undefined, message: string | undefined, st
   if (isSubscriptionError(code)) {
     return new LlmError(
       describeSubscriptionError(code, message),
-      isUsageLimitError(code) ? 'USAGE_LIMIT' : 'PROVIDER_ERROR',
+      isUsageLimitError(code) ? 'QUOTA' : 'AUTH',
       status ? { status } : undefined,
     )
   }
-  return new LlmError(message || 'the provider reported an error', code || 'PROVIDER_ERROR', status ? { status } : undefined)
+  if (isContextWindowExceededError([code, message].filter(part => part !== undefined && part.length > 0).join(' '))) {
+    return new LlmError(
+      message || 'the request exceeded the model context window',
+      CONTEXT_WINDOW_EXCEEDED_CODE,
+      status ? { status } : undefined,
+    )
+  }
+  if (isQuotaExceededError([code, message].filter(part => part !== undefined && part.length > 0).join(' '))) {
+    return new LlmError(
+      message || 'the account quota or balance is exhausted',
+      QUOTA_EXCEEDED_CODE,
+      status ? { status } : undefined,
+    )
+  }
+  return new LlmError(
+    message || (code ? `the provider reported an error (${code})` : 'the provider reported an error'),
+    providerFailureCode(code, status),
+    status ? { status } : undefined,
+  )
 }
 
-/** Responses usage → harness TokenUsage (input tokens are uncached-only). */
-function mapUsage(u: ResponsesUsage): TokenUsage {
-  const cached = u.input_tokens_details?.cached_tokens ?? 0
-  const reasoning = u.output_tokens_details?.reasoning_tokens
+/** Core raw usage → harness TokenUsage (input tokens are uncached-only). */
+function mapUsage(u: SiwcUsage): TokenUsage {
   // The native stream accumulator rejects own properties containing undefined.
   return {
-    inputTokens: Math.max(0, (u.input_tokens ?? 0) - cached),
-    outputTokens: u.output_tokens ?? 0,
-    ...(u.total_tokens !== undefined ? { totalTokens: u.total_tokens } : {}),
-    ...(cached ? { cacheReadTokens: cached } : {}),
-    ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
+    inputTokens: Math.max(0, u.inputTokens - u.cachedInputTokens),
+    outputTokens: u.outputTokens,
+    ...(u.totalTokens !== undefined ? { totalTokens: u.totalTokens } : {}),
+    cacheReadTokens: u.cachedInputTokens,
+    ...(u.reasoningTokens !== undefined ? { reasoningTokens: u.reasoningTokens } : {}),
   }
+}
+
+/** A core stream terminal failure → the harness error vocabulary (M5). The two
+ * structural codes bypass providerError exactly as the pre-extraction adapter did;
+ * every other code (raw wire codes included) routes through providerError, where an
+ * empty code/message behaves identically to undefined. */
+function streamErrorToLlm(err: SiwcError): LlmError {
+  if (err.code === 'EMPTY_RESPONSE') return new LlmError(err.message, EMPTY_RESPONSE_CODE)
+  if (err.code === 'PROVIDER_ERROR') return new LlmError(err.message, 'TRANSPORT')
+  return providerError(err.code, err.message)
+}
+
+/** A core admission descriptor → the harness LlmError (M6). Mechanical: the core
+ * already ran the load-bearing branch order with the real host predicates; this
+ * attaches the same facts with NO cause, exactly as the pre-extraction admissionError. */
+function admissionFailureToLlm(failure: SiwcAdmissionFailure): LlmError {
+  return new LlmError(failure.message, failure.code, {
+    ...(failure.status !== undefined ? { status: failure.status } : {}),
+    ...(failure.requestId !== undefined ? { requestId: ProviderRequestId(failure.requestId) } : {}),
+    ...(failure.retryAfterMs !== undefined ? { providerRetryAfterMs: failure.retryAfterMs } : {}),
+  })
+}
+
+/** A core final block → the harness ContentBlock. */
+function toContentBlock(block: SiwcFinalBlock): ContentBlock {
+  switch (block.kind) {
+    case 'text': return { type: 'text', text: block.text }
+    case 'reasoning': return { type: 'reasoning', text: block.text }
+    case 'tool-call': return { type: 'tool-call', id: ToolCallId(block.callId), name: block.name, arguments: block.arguments }
+  }
+}
+
+/** A core replay record → the harness ReplayEnvelope (response/blocks split). */
+function toReplayEnvelope(record: SiwcReplayRecord): ReplayEnvelope {
+  return { response: { v: record.v, key: record.key }, blocks: record.blocks }
+}
+
+/** The SiwcEvent → StreamChunk mapper for the non-terminal events. Usage and
+ * finish carry host side-effects (spend, prefix instrument, replay) and are
+ * handled in the stream loop; diagnostic/reserved/unknown events are dropped
+ * here, which is what lets core add events in a minor version (lane8 §2.2.6). */
+function toStreamChunk(ev: SiwcEvent): StreamChunk | undefined {
+  switch (ev.type) {
+    case 'block.start': return { type: 'block-start', index: ev.index, blockType: ev.kind }
+    case 'text.delta': return { type: 'text-delta', index: ev.index, text: ev.text }
+    case 'reasoning.delta': return { type: 'reasoning-delta', index: ev.index, text: ev.text }
+    case 'tool-call.delta': return { type: 'tool-call-delta', index: ev.index, id: ToolCallId(ev.callId), ...(ev.name !== undefined ? { name: ev.name } : {}), argumentsDelta: ev.argumentsDelta }
+    case 'block.end': return { type: 'block-end', index: ev.index, block: toContentBlock(ev.block) }
+    default: return undefined
+  }
+}
+
+/**
+ * The modalities one catalog row can actually be sent today: the listing's
+ * advertised set intersected with what the serializer carries. A silent
+ * listing yields text-only as a derived floor, not a provider assertion.
+ */
+function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[] {
+  const advertised = row?.inputModalities?.filter(
+    (modality): modality is ModelModality => modality === 'text' || modality === 'image')
+  const derived = advertised?.filter(modality => SERIALIZABLE_INPUT_MODALITIES.includes(modality)) ?? []
+  return derived.length > 0 ? derived : ['text']
 }
 
 export class ChatGptSiwcAdapter extends LlmAdapter {
   private readonly storeSource: SiwcAdapterOptions['store']
   private readonly baseUrlSource: () => string
   private readonly effortSource: () => string | undefined
+  private readonly modelOverridesSource: () => Record<string, ModelOverride>
   private readonly streamIdleTimeoutSource: () => number
   private readonly fetchFn: typeof fetch
-  private readonly catalogSeeds = new Map<string, Promise<CatalogModel[]>>()
+  private readonly prefixLog?: (record: PrefixCacheRecord) => void
+  private readonly prefixTracker?: PrefixCacheTracker
+  private readonly retryPolicyConfig?: RetryPolicyConfig
+  private readonly client: SiwcClient
 
   constructor(options: SiwcAdapterOptions) {
     super()
@@ -176,13 +304,41 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
         : options.reasoningEffort
       return effort === undefined || effort.length === 0 ? undefined : effort
     }
+    this.modelOverridesSource = () => {
+      const overrides = typeof options.modelOverrides === 'function' ? options.modelOverrides() : options.modelOverrides
+      return overrides ?? {}
+    }
     this.streamIdleTimeoutSource = () => {
       const timeout = typeof options.streamIdleTimeoutMs === 'function'
         ? options.streamIdleTimeoutMs()
         : options.streamIdleTimeoutMs
-      return timeout === undefined ? 120_000 : timeout
+      return timeout === undefined ? 300_000 : timeout
     }
     this.fetchFn = options.fetchFn ?? fetch
+    this.prefixLog = options.prefixLog
+    this.prefixTracker = options.prefixLog !== undefined ? new PrefixCacheTracker() : undefined
+    this.retryPolicyConfig = options.retryPolicy
+    // The host shell wires the REAL store/oauth/dsh-llm mechanisms into the
+    // host-free core client by reference (no namesake copies).
+    this.client = new SiwcClient({
+      host: {
+        ensureAccessToken,
+        fetchModels,
+        modelCatalogEndpoint,
+        isSignedIn,
+        planGranted,
+        attributionHeaders,
+        isContextWindowExceeded: isContextWindowExceededError,
+        isQuotaExceeded: isQuotaExceededError,
+        contextWindowExceededCode: CONTEXT_WINDOW_EXCEEDED_CODE,
+        quotaExceededCode: QUOTA_EXCEEDED_CODE,
+      },
+      store: () => this.store,
+      apiBaseUrl: this.baseUrlSource,
+      defaultEffort: this.effortSource,
+      modelOverrides: this.modelOverridesSource,
+      fetchFn: this.fetchFn,
+    })
   }
 
   /** The account store as currently configured (a live source resolves per call). */
@@ -190,65 +346,36 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     return typeof this.storeSource === 'function' ? this.storeSource() : this.storeSource
   }
 
-  private overrides(): SiwcOverrides {
-    return { fetchFn: this.fetchFn }
-  }
-
   override providerInfo(provider: string): LlmProviderInfo {
     return { id: provider, name: PROVIDER_DISPLAY_NAME }
   }
 
-  private cachedCatalog(account: AccountRecord | undefined, base: string): CatalogModel[] | undefined {
-    return isSignedIn(account) && planGranted(account) && account.modelsEndpoint === modelCatalogEndpoint(base)
-      ? account.models : undefined
+  /** The resolved request-retry policy the host executes for this route (P3 engine-owned retries). */
+  override providerRetryPolicy(provider: string): ResolvedRetryPolicy {
+    return resolveRetryPolicy(this.retryPolicyConfig, `siwc.${provider}.retryPolicy`)
   }
 
   /** An explicit Cordis discovery request rebuilds the current account's index. */
   async refreshModelCatalog(signal?: AbortSignal): Promise<CatalogModel[]> {
-    const store = this.store
-    return this.rebuildCatalog(store, await store.active(), this.baseUrlSource(), signal)
-  }
-
-  private async rebuildCatalog(store: AccountsStore, active: AccountRecord | undefined, base: string, signal?: AbortSignal): Promise<CatalogModel[]> {
-    if (!isSignedIn(active) || !planGranted(active)) return []
-    const { account, accessToken } = await ensureAccessToken(store, { overrides: this.overrides() })
-    if (account.client_id !== active.client_id || account.subject !== active.subject || !planGranted(account)) return []
-    const models = await fetchModels(accessToken, { ...this.overrides(), apiBaseUrl: base, signal })
-    signal?.throwIfAborted()
-    await store.saveModels(account, modelCatalogEndpoint(base), models)
-    return models
+    return this.client.refreshModels(signal)
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    const store = this.store
-    const account = await store.active()
-    if (!isSignedIn(account) || !planGranted(account)) return []
-    const base = this.baseUrlSource()
-    const endpoint = modelCatalogEndpoint(base)
-    let models = this.cachedCatalog(account, base)
-    if (models === undefined) {
-      // Bootstrap once for a new account/origin. Warm lists never hit the network.
-      const key = JSON.stringify([store.path, account.client_id, account.subject, endpoint])
-      let pending = this.catalogSeeds.get(key)
-      if (pending === undefined) {
-        pending = this.rebuildCatalog(store, account, base).finally(() => this.catalogSeeds.delete(key))
-        this.catalogSeeds.set(key, pending)
-      }
-      await pending
-      models = this.cachedCatalog(await store.active(), base) ?? []
-    }
-    return models.map(m => ({ provider, id: m.slug, name: m.displayName, inputModalities: ['text'] }))
+    const models = await this.client.listModels()
+    return models.map(m => ({ provider, id: m.slug, name: m.displayName, inputModalities: derivedInputModalities(m) }))
   }
 
   override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
-    const row = this.cachedCatalog(await this.store.active(), this.baseUrlSource())?.find(entry => entry.slug === model)
-    const configured = this.effortSource()
-    const levels = row?.reasoningEfforts ?? []
+    const { row, contextWindow, levels, configured } = await this.client.resolveModelData(model)
     return {
       provider,
       id: model,
       name: row?.displayName ?? model,
-      inputModalities: ['text'],
+      inputModalities: derivedInputModalities(row),
+      // Context capacity only when the catalog disclosed it or the user
+      // declared it; a guessed window would compact real context on a
+      // fiction (design H4).
+      ...(contextWindow === undefined ? {} : { context: { contextWindow } }),
       // A changed system prompt is appended in history instead of rewriting
       // message 0, which would invalidate the whole prompt cache every turn.
       systemPromptUpdate: 'in-history',
@@ -261,30 +388,9 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     }
   }
 
-  /** A non-2xx response before the stream opens (admission failure). */
-  private async admissionError(response: Response): Promise<LlmError> {
-    const text = await response.text().catch(() => '')
-    let code: string | undefined
-    let message: string | undefined
-    try {
-      const body = JSON.parse(text) as { error?: { code?: string; message?: string }; detail?: string }
-      code = body.error?.code
-      message = body.error?.message ?? body.detail
-    } catch {
-      message = text || undefined
-    }
-    if (isSubscriptionError(code)) return providerError(code, message, response.status)
-    if (response.status === 401) {
-      return new LlmError(
-        'the ChatGPT plan token was refused. Run `dsh-chatgpt-siwc login` to sign in again.',
-        'AUTH',
-        { status: 401 },
-      )
-    }
-    if (response.status === 429) {
-      return new LlmError(message || 'rate limited by the provider', 'RATE_LIMIT', { status: 429 })
-    }
-    return new LlmError(message || `the provider answered HTTP ${response.status}`, 'PROVIDER_ERROR', { status: response.status })
+  /** Best-effort local spend meter: a failed write never breaks a settled stream. */
+  private recordSpend(identity: Pick<AccountRecord, 'client_id' | 'subject'>, usage: TokenUsage): void {
+    void this.store.recordUsage(identity, usage).catch(() => undefined)
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -307,7 +413,7 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     }
     let auth: Awaited<ReturnType<typeof ensureAccessToken>>
     try {
-      auth = await ensureAccessToken(this.store, { overrides: this.overrides() })
+      auth = await this.client.authenticate()
     } catch (err) {
       if (options.signal?.aborted) {
         yield finishAborted()
@@ -326,10 +432,17 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       return
     }
 
-    const catalogModel = this.cachedCatalog(auth.account, base)?.find(entry => entry.slug === options.model)
-    const effort = options.reasoningEffort ?? this.effortSource()
+    const catalogModel = this.client.cachedCatalog(auth.account, base)?.find(entry => entry.slug === options.model)
+    const explicitEffort = options.reasoningEffort
+    let effort = explicitEffort ?? this.effortSource()
     if (effort !== undefined && catalogModel?.reasoningEfforts !== undefined && !catalogModel.reasoningEfforts.includes(effort)) {
-      throw new LlmError(`unsupported reasoning effort "${effort}"`, 'UNSUPPORTED_REASONING_EFFORT')
+      // An explicit per-request effort stays strict; a configured default this
+      // model does not support is omitted so the model uses its own default
+      // instead of breaking the call (P3 per-model effort resolution).
+      if (explicitEffort !== undefined) {
+        throw new LlmError(`unsupported reasoning effort "${effort}"`, 'UNSUPPORTED_REASONING_EFFORT')
+      }
+      effort = undefined
     }
     const key = replayKey(auth.account.client_id, auth.account.subject, options.model)
     const body = serializeRequest(options, {
@@ -337,94 +450,84 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       reasoningSummary: catalogModel?.supportsReasoningSummary,
       replayKey: key,
     })
-    /** Replay envelope for the finish chunk: only when a reasoning item is replayable. */
-    const replayState = (): { replayState?: ReplayEnvelope } => {
-      const ordered = [...blocks.values()].sort((a, b) => a.index - b.index)
-      if (!ordered.some(st => st.encrypted !== undefined)) return {}
-      const perBlock: SiwcReplayBlock[] = ordered.map(st => st.kind === 'reasoning' && st.encrypted !== undefined
-        ? { encrypted_content: st.encrypted, summary: st.summary ?? [] }
-        : null)
-      const response: SiwcReplayResponse = { v: 1, key }
-      return { replayState: { response, blocks: perBlock } }
+    /** Emit one prefix-cache instrument record (diagnostic only; no wire/stream effect).
+     * The core usage keeps raw input/cached tokens; the instrument reads exactly those. */
+    const emitPrefix = (usage: SiwcUsage | undefined): void => {
+      if (this.prefixLog !== undefined && this.prefixTracker !== undefined) {
+        const prefixUsage = usage === undefined ? undefined : {
+          input_tokens: usage.inputTokens,
+          input_tokens_details: { cached_tokens: usage.cachedInputTokens },
+        }
+        this.prefixLog(this.prefixTracker.observe(body, prefixUsage))
+      }
     }
 
     let response: Response
+    // Bound the wait for HTTP headers. Without this a connection that accepts
+    // the POST and then says nothing hangs until the runtime's own socket cap,
+    // surfacing as an opaque transport fault instead of a named timeout.
+    const admission = new AbortController()
+    const admissionMs = this.streamIdleTimeoutSource()
+    const deadline = setTimeout(() => admission.abort(), admissionMs)
     try {
-      response = await this.fetchFn(requestUrl, {
-        method: 'POST',
-        // A redirect could carry the bearer token or the prompt elsewhere.
-        redirect: 'error',
-        headers: {
-          authorization: `Bearer ${auth.accessToken}`,
-          'content-type': 'application/json',
-          ...attributionHeaders(),
-          // Mirror the stable body key in the session header as an affinity hint.
-          // The provider-side cache effect is route-specific and needs live measurement.
-          ...(body.prompt_cache_key !== undefined ? { 'session-id': body.prompt_cache_key } : {}),
-        },
-        body: JSON.stringify(body),
-        signal: options.signal,
-      })
+      response = await this.fetchFn(
+        requestUrl,
+        this.client.buildRequestInit(body, auth.accessToken, composeSignal(options.signal, admission.signal)),
+      )
     } catch (err) {
       if (options.signal?.aborted) {
         yield finishAborted()
         return
       }
-      throw toLlmError(err)
+      throw preHeaderFailure(err, admission.signal.aborted, admissionMs)
+    } finally {
+      clearTimeout(deadline)
     }
-    if (!response.ok || !response.body) throw await this.admissionError(response)
-
-    const blocks = new Map<number, BlockState>()
-    let nextIndex = 0
-    let sawToolCall = false
-
-    const stateFor = (outputIndex: number, kind: BlockState['kind']): BlockState => {
-      let st = blocks.get(outputIndex)
-      if (!st) {
-        st = { index: nextIndex++, kind, started: false, ended: false, text: '', args: '' }
-        blocks.set(outputIndex, st)
+    // A 401 means the plan token was refused server-side even though it was
+    // locally fresh. Force one refresh and retry the request once before
+    // surfacing AUTH; the host retry policy does not cover credential failures.
+    if (response.status === 401 && !options.signal?.aborted) {
+      // Two distinct failures: a refused refresh leaves the original 401 to
+      // surface as AUTH; a network fault on the retry fetch is TRANSPORT, not AUTH.
+      let refreshed: Awaited<ReturnType<typeof ensureAccessToken>> | undefined
+      try {
+        refreshed = await this.client.authenticate({ forceRefresh: true })
+      } catch {
+        if (options.signal?.aborted) {
+          yield finishAborted()
+          return
+        }
+        // A failed refresh leaves the original 401 to surface as AUTH below.
       }
-      return st
+      if (refreshed !== undefined && planGranted(refreshed.account) && !options.signal?.aborted) {
+        auth = refreshed
+        // Release the refused 401 socket before opening the retry connection.
+        await response.body?.cancel().catch(() => undefined)
+        const retryAdmission = new AbortController()
+        const retryDeadline = setTimeout(() => retryAdmission.abort(), admissionMs)
+        try {
+          response = await this.fetchFn(
+            requestUrl,
+            this.client.buildRequestInit(body, refreshed.accessToken, composeSignal(options.signal, retryAdmission.signal)),
+          )
+        } catch (err) {
+          if (options.signal?.aborted) {
+            yield finishAborted()
+            return
+          }
+          throw preHeaderFailure(err, retryAdmission.signal.aborted, admissionMs)
+        } finally {
+          clearTimeout(retryDeadline)
+        }
+      }
     }
+    if (!response.ok) throw admissionFailureToLlm(await this.client.admissionFailure(response))
+    // The provider accepted the request and then sent no body at all. That is a
+    // malformed response, not a refused admission, and it is not retryable.
+    if (response.body === null) throw new LlmError('the Responses API returned no stream body', 'MALFORMED_RESPONSE')
 
-    const finalizeBlock = (st: BlockState, item?: NonNullable<ResponsesEventPayload['item']>): StreamChunk[] => {
-      if (st.ended) return []
-      if (item?.type === 'message') {
-        const fullText = (item.content ?? [])
-          .filter(part => part.type === 'output_text' || part.type === 'refusal')
-          .map(part => part.type === 'refusal' ? part.refusal ?? '' : part.text ?? '')
-          .join('')
-        if (!st.text || (fullText.startsWith(st.text) && fullText.length > st.text.length)) st.text = fullText
-      }
-      if (item?.type === 'reasoning') {
-        if (typeof item.encrypted_content === 'string' && item.encrypted_content.length > 0) st.encrypted = item.encrypted_content
-        st.summary = (item.summary ?? []).map(part => ({ type: 'summary_text' as const, text: part.text ?? '' }))
-        const fullText = (item.summary ?? []).map(part => part.text ?? '').join('')
-        if (!st.text || (fullText.startsWith(st.text) && fullText.length > st.text.length)) st.text = fullText
-      }
-      if (item?.type === 'function_call') {
-        st.callId = item.call_id ?? st.callId
-        st.name = item.name ?? st.name
-        const fullArgs = item.arguments ?? ''
-        if (!st.args || (fullArgs.startsWith(st.args) && fullArgs.length > st.args.length)) st.args = fullArgs
-        sawToolCall = true
-      }
-      if (st.kind === 'tool-call' && (!st.callId || !st.name)) {
-        throw providerError('MALFORMED_TOOL_CALL', 'the provider returned a function call without its call_id or name')
-      }
-      const chunks: StreamChunk[] = []
-      if (!st.started) chunks.push({ type: 'block-start', index: st.index, blockType: st.kind })
-      st.started = true
-      st.ended = true
-      const block: ContentBlock = st.kind === 'text'
-        ? { type: 'text', text: st.text }
-        : st.kind === 'reasoning'
-          ? { type: 'reasoning', text: st.text }
-          : { type: 'tool-call', id: ToolCallId(st.callId ?? ''), name: st.name ?? '', arguments: st.args }
-      chunks.push({ type: 'block-end', index: st.index, block })
-      return chunks
-    }
-
+    const translator = new ResponsesTranslator({ replayKey: key })
+    let lastUsage: SiwcUsage | undefined
     try {
       for await (const { event: sseEvent, data } of parseSseEvents(
         response.body,
@@ -436,152 +539,48 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
           yield finishAborted()
           return
         }
-        let payload: ResponsesEventPayload
-        try {
-          payload = JSON.parse(data) as ResponsesEventPayload
-        } catch {
-          continue
-        }
-        if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) continue
-        const event = !sseEvent || sseEvent === 'message' ? payload.type || '' : sseEvent
-
-        switch (event) {
-        case 'response.output_text.delta': {
-          const st = stateFor(payload.output_index ?? 0, 'text')
-          if (!st.started) {
-            st.started = true
-            yield { type: 'block-start', index: st.index, blockType: 'text' }
+        const events = translator.feed(sseEvent, data)
+        for (const ev of events) {
+          if (ev.type === 'usage') {
+            const usage = mapUsage(ev.usage)
+            lastUsage = ev.usage
+            yield { type: 'usage', usage }
+            this.recordSpend(auth.account, usage)
+            continue
           }
-          const delta = payload.delta ?? ''
-          st.text += delta
-          if (delta) yield { type: 'text-delta', index: st.index, text: delta }
-          break
-        }
-        case 'response.refusal.delta': {
-          const st = stateFor(payload.output_index ?? 0, 'text')
-          if (!st.started) {
-            st.started = true
-            yield { type: 'block-start', index: st.index, blockType: 'text' }
-          }
-          const delta = payload.delta ?? ''
-          st.text += delta
-          if (delta) yield { type: 'text-delta', index: st.index, text: delta }
-          break
-        }
-        case 'response.reasoning_summary_text.delta':
-        case 'response.reasoning_text.delta': {
-          const st = stateFor(payload.output_index ?? 0, 'reasoning')
-          if (!st.started) {
-            st.started = true
-            yield { type: 'block-start', index: st.index, blockType: 'reasoning' }
-          }
-          const delta = payload.delta ?? ''
-          st.text += delta
-          if (delta) yield { type: 'reasoning-delta', index: st.index, text: delta }
-          break
-        }
-        case 'response.output_item.added': {
-          const item = payload.item
-          if (item?.type === 'function_call') {
-            const st = stateFor(payload.output_index ?? 0, 'tool-call')
-            st.callId = item.call_id
-            st.name = item.name
-            sawToolCall = true
-          } else if (item?.type === 'message') {
-            // Open the block at the item so a done-without-deltas item still
-            // backfills instead of being dropped.
-            stateFor(payload.output_index ?? 0, 'text')
-          } else if (item?.type === 'reasoning') {
-            stateFor(payload.output_index ?? 0, 'reasoning')
-          }
-          break
-        }
-        case 'response.function_call_arguments.delta': {
-          const st = stateFor(payload.output_index ?? 0, 'tool-call')
-          sawToolCall = true
-          if (!st.started) {
-            st.started = true
-            yield { type: 'block-start', index: st.index, blockType: 'tool-call' }
-          }
-          const delta = payload.delta ?? ''
-          st.args += delta
-          yield {
-            type: 'tool-call-delta',
-            index: st.index,
-            id: ToolCallId(st.callId ?? ''),
-            ...(st.name !== undefined ? { name: st.name } : {}),
-            argumentsDelta: delta,
-          }
-          break
-        }
-        case 'response.output_item.done': {
-          const item = payload.item
-          let st = blocks.get(payload.output_index ?? 0)
-          if (st === undefined) {
-            // An item the deltas never opened: create its block from the
-            // item's own type, so a delta-less item still backfills instead
-            // of being dropped.
-            if (item?.type === 'reasoning') st = stateFor(payload.output_index ?? 0, 'reasoning')
-            else if (item?.type === 'function_call') st = stateFor(payload.output_index ?? 0, 'tool-call')
-            else if (item?.type === 'message') st = stateFor(payload.output_index ?? 0, 'text')
-            else break
-          }
-          for (const chunk of finalizeBlock(st, item)) yield chunk
-          break
-        }
-        case 'response.completed': {
-          for (const [outputIndex, item] of (payload.response?.output ?? []).entries()) {
-            const kind = item.type === 'message' ? 'text' : item.type === 'reasoning' ? 'reasoning' : item.type === 'function_call' ? 'tool-call' : undefined
-            if (!kind) continue
-            const st = blocks.get(outputIndex) ?? stateFor(outputIndex, kind)
-            for (const chunk of finalizeBlock(st, item)) yield chunk
-          }
-          for (const st of blocks.values()) {
-            for (const chunk of finalizeBlock(st)) yield chunk
-          }
-          if (payload.response?.usage) {
-            yield { type: 'usage', usage: mapUsage(payload.response.usage) }
-          }
-          yield { type: 'finish', reason: { kind: sawToolCall ? 'tool-calls' : 'stop' }, ...replayState() }
-          return
-        }
-        case 'response.incomplete': {
-          for (const [outputIndex, item] of (payload.response?.output ?? []).entries()) {
-            const kind = item.type === 'message' ? 'text' : item.type === 'reasoning' ? 'reasoning' : item.type === 'function_call' ? 'tool-call' : undefined
-            if (!kind) continue
-            const st = blocks.get(outputIndex) ?? stateFor(outputIndex, kind)
-            for (const chunk of finalizeBlock(st, item)) yield chunk
-          }
-          for (const st of blocks.values()) {
-            for (const chunk of finalizeBlock(st)) yield chunk
-          }
-          if (payload.response?.usage) yield { type: 'usage', usage: mapUsage(payload.response.usage) }
-          if (payload.response?.incomplete_details?.reason === 'max_output_tokens') {
-            yield { type: 'finish', reason: { kind: 'max-tokens' }, ...replayState() }
+          if (ev.type === 'finish') {
+            emitPrefix(lastUsage)
+            yield {
+              type: 'finish',
+              reason: ev.reason === 'aborted'
+                ? { kind: 'aborted', failure: { message: 'the call was aborted', code: 'ABORTED' } }
+                : { kind: ev.reason },
+              ...(ev.replay !== undefined ? { replayState: toReplayEnvelope(ev.replay) } : {}),
+            }
             return
           }
-          throw providerError('INCOMPLETE', `the response was incomplete (${payload.response?.incomplete_details?.reason ?? 'unknown reason'})`)
+          const chunk = toStreamChunk(ev)
+          if (chunk !== undefined) yield chunk
         }
-        case 'response.cancelled': {
-          if (options.signal?.aborted) {
-            yield finishAborted()
-            return
-          }
-          throw providerError('RESPONSE_CANCELLED', 'the provider cancelled the response')
-        }
-        case 'response.failed': {
-          const err = payload.response?.error
-          throw providerError(err?.code, err?.message)
-        }
-        case 'error': {
-          throw providerError(payload.code, payload.message)
-        }
-        default:
-          break
+        const terminal = translator.terminalError
+        if (terminal !== undefined) {
+          // An incomplete terminal still emits its prefix record before failing,
+          // exactly as the pre-extraction adapter did.
+          if (terminal.code === 'INCOMPLETE') emitPrefix(lastUsage)
+          throw streamErrorToLlm(terminal)
         }
       }
     } catch (err) {
-      throw toLlmError(err)
+      // A caller abort can reach here as a socket rejection instead of a clean
+      // end-of-stream. It is still an abort, not a transport fault.
+      if (options.signal?.aborted) {
+        yield finishAborted()
+        return
+      }
+      // Inside the stream read an untyped failure is a transport fault (the
+      // socket died mid-body); typed failures keep their own classification (F1).
+      if (err instanceof LlmError || err instanceof SiwcError || err instanceof SseIdleTimeoutError) throw toLlmError(err)
+      throw new LlmError(err instanceof Error ? err.message : String(err), 'TRANSPORT', { cause: err })
     }
 
     if (options.signal?.aborted) {
@@ -589,6 +588,9 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       return
     }
 
-    throw new LlmError('the Responses stream ended without a terminal event', 'PROVIDER_ERROR')
+    translator.end()
+    const closed = translator.terminalError
+    if (closed !== undefined) throw toLlmError(streamErrorToLlm(closed))
+    throw new LlmError('the Responses stream ended without a terminal event', 'TRANSPORT')
   }
 }

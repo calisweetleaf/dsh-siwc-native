@@ -1,0 +1,14 @@
+{
+  "request": {
+    "model": "gpt-fixture",
+    "input": [
+      {
+        "type": "function_call_output",
+        "call_id": "fixture-call",
+        "output": "[image omitted because this model accepts text only; attachment sha256:syntheti]"
+      }
+    ],
+    "store": false,
+    "stream": true
+  }
+}

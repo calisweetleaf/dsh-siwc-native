@@ -1,3 +1,75 @@
+## 2.1.0 (2026-12-02): release port, portable core, bundled private workspace
+
+Release branch `release/2.1.0` carries the lab engine onto the canonical repository
+`github.com/calisweetleaf/dsh-siwc-native`. Verified facts only below; hypotheses are
+labelled as such.
+
+Lineage check (measured, not assumed): `main` at 2.0.2 ships the **pristine 0.2.1-rc.5
+source**. Comparing `main` against the untouched rc.5 tarball gave `CHECKED=51 DIFFERS=0
+NEW=0` for `src/`, `locale/`, `tests/`, `scripts/`, and 0/59 differing files under `lib/`.
+So `main` 2.0.2 = rc.5 code + new docs under a 2.0.x version label. The lab tree
+(rc.5 + patches 0001-0035) is a strict superset, which is why the port is an **overlay**,
+not `git apply` of the patch series onto `main`.
+
+What 2.1.0 adds over 2.0.2:
+1. **Portable core** `packages/siwc-core` (`siwc-core@0.0.0`). Zero `@deepseek-ai/*`
+   imports and zero `node:*` imports, enforced by `tests/architecture.test.ts`. The host
+   shell `src/` is the only importer of host packages. SHA-256 is injected through
+   `setHasher` (`siwc-core/hasher`); the pure-TS fallback is byte-identical to
+   `node:crypto`.
+2. **Bundled private workspace.** `siwc-core` is never published to the registry, so
+   `package.json` declares `bundleDependencies: ["siwc-core"]` and `workspaces:
+   ["packages/*"]`. The tarball carries `node_modules/siwc-core` (68 entries). Without
+   this, every install fails to resolve `siwc-core/*`. The bundled copy is private to the
+   plugin: a consumer root importing `siwc-core` gets `ERR_MODULE_NOT_FOUND`, which is
+   expected.
+3. **Pre-header admission deadline**, ported back from published 2.0.0 (2.0.2 had
+   reverted it). The initial `/responses` fetch and the 401-retry fetch each run under an
+   internal deadline composed with the caller's signal via `AbortSignal.any`, so neither
+   signal is lost. Pre-header timeout maps to `TIMEOUT`, pre-header connection failure to
+   `TRANSPORT`, a 2xx with a null body to `MALFORMED_RESPONSE`, and an abort surfaced as a
+   socket rejection to an `aborted` finish. The deadline bounds header arrival, not stream
+   lifetime. `tests/admission-deadline.test.ts` (8 tests) pins all of it.
+4. Everything from patches 0001-0034: reliability repairs, auth hardening, catalog
+   handling, UX, the live probe, and the golden-fixture suite.
+
+Dropped from 2.0.0 with justification: the bilingual `providerMessage()` concatenation and
+the `stream()`/`streamRequest()` split. This tree localizes at the UI/CLI layer
+(`src/pages.ts`, `src/bin.ts`, `src/oauth.ts`, `src/index.ts`) and keeps adapter messages in
+the harness vocabulary; 2.0.2 itself reverted both. The six 2.0.0 locale keys were never in
+either tree's error dictionary (69 keys, zero difference).
+
+Verification on this branch (real exit codes):
+- `npm install` exit 0; `node_modules/siwc-core -> ../packages/siwc-core`.
+- `npm run typecheck` exit 0.
+- `npm test`: **590 passing / 590, 33 files**.
+- `npm pack`: 161 files, 68 `node_modules/siwc-core` entries, no probe, no forbidden
+  artifacts.
+- The tarball was installed into an empty directory and imported: plugin entry (43
+  exports, `apply` is a function), the client bundle through a stubbed
+  `window.__ModuleLoader__`, and `siwc-core` subpaths (`core/engine/client`,
+  `core/wire/request`, `core/ir`, `errors`, `hasher`) from inside the installed package.
+
+Release boundary: no tokens, account data, `.surgeon/`, lab paths, or zip archives in git
+or in the tarball. `tests/release-artifact.test.ts` enforces this; `filetree.md` carries a
+repo-relative root, not an absolute home path.
+
+Open items (not done, not claimed): image/file input is still **text-only**; the live
+prompt-cache probe has **not** been run against the upstream API; the npm package name
+still carries the ChatGPT mark (`dsh-chatgpt-siwc`) and was deliberately left unchanged.
+`src/index.ts` doc comments still say "default 120 seconds" for `streamIdleTimeoutMs`
+while the adapter falls back to 300000 ms - a stale comment, flagged rather than silently
+changed.
+
+---
+
+# Historical log (pre-2.1.0, private lab)
+
+Everything below records the private lab lineage that produced 2.1.0. Test counts, tarball
+names and `release/` paths in these sections refer to that lab workspace, not to this
+repository, and are kept as history rather than current facts. Current facts are in the
+2.1.0 section above and in `CHANGELOG.md`.
+
 ## SIWC 0.2.1-rc.5 (2026-11-10): prompt cache + reasoning replay
 
 Operator report: sign-in works, cache hit rate terrible, plan limits drained. Causes found in the adapter (code-level, not yet measured live):
@@ -9,7 +81,8 @@ Tests: `tests/prompt-cache.test.ts`, which includes a round trip through the hos
 
 ## Native bundle deployment (2026-11-09)
 
-The shipped Cordis patch and plugin default now register `siwc-dsh-core` without a user composition override. Typecheck and 285 tests pass, including default registration and collision rollback. The content-addressed rc.3 tarball (SHA-256 `072170e969251552bb4f2c4dac43b1350572b1a17bedffec7a70385a4cd8d08e`) was installed with DSH's native CLI into an untouched temporary web profile and then the operator web profile; the latter matched 97/97 packed files. Playwright showed the exact tarball source, one running component and the canonical route in both launches. Port 3080 was restarted on the new artifact. No host rebuild, profile patch edits, OAuth, or live inference. See the native bundle release gate in `../../release/OPERATOR_RUNBOOK.md`.
+The shipped Cordis patch and plugin default now register `siwc-dsh-core` without a user composition override. Typecheck and 285 tests pass, including default registration and collision rollback. The content-addressed rc.3 tarball (SHA-256 `072170e969251552bb4f2c4dac43b1350572b1a17bedffec7a70385a4cd8d08e`) was installed with DSH's native CLI into an untouched temporary web profile and then the operator web profile; the latter matched 97/97 packed files. Playwright showed the exact tarball source, one running component and the canonical route in both launches. Port 3080 was restarted on the new artifact. No host rebuild, profile patch edits, OAuth, or live inference. The native bundle release gate was an operator-side runbook in the private lab and is
+not part of this repository.
 
 ## SIWC stream boundary repair (2026-11-09)
 
@@ -64,8 +137,9 @@ validated and reconciled together.
 
 ## Continuation
 
-The user explicitly authorizes frequent pushes to this repository's origin/main.
-Keep completed tested milestones remote. Native Harness changes remain private;
+Historical note (superseded for 2.1.0): earlier milestones were pushed to origin/main
+under a standing authorization. The 2.1.0 release branch is handed back **local and
+unpushed**; merging, pushing, tagging and publishing are the operator's actions. Native Harness changes remain private;
 its upstream origin is deepseek-ai rather than the user's repository. Preserve
 existing language-native systems and defer the lab until login is useful.
 
@@ -89,4 +163,5 @@ removed (dsh-atomic-write policy).
 
 ## Internationalization
 
-zh/en are first-class: card, OAuth callback pages (Accept-Language), error messages (stable codes, localized text via `localizeError`), CLI (`--lang`, locale env), README.zh-CN.md. `tests/i18n.test.ts` enforces dictionary parity and pins English templates to the strings `src/` mints; rewording an error requires updating `src/locales/errors.ts`.
+zh/en are first-class: card, OAuth callback pages (Accept-Language), error messages (stable codes, localized text via `localizeError`), CLI (`--lang`, locale env), README.zh-CN.md. `tests/i18n.test.ts` enforces dictionary parity and pins English templates to the strings `src/` mints; rewording an error requires updating `packages/siwc-core/src/locales/errors.ts`
+(moved out of `src/` by the 2.1.0 core extraction).

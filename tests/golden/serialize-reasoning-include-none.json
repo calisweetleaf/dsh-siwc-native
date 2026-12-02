@@ -1,0 +1,22 @@
+{
+  "request": {
+    "model": "gpt-test",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "reasoning": {
+      "effort": "none"
+    },
+    "store": false,
+    "stream": true
+  }
+}

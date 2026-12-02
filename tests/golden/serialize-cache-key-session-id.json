@@ -1,0 +1,20 @@
+{
+  "request": {
+    "model": "gpt-test",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      }
+    ],
+    "prompt_cache_key": "session-abc",
+    "store": false,
+    "stream": true
+  }
+}

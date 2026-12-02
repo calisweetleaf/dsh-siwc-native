@@ -1,0 +1,20 @@
+{
+  "request": {
+    "model": "gpt-test",
+    "instructions": "P1",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "a"
+          }
+        ]
+      }
+    ],
+    "store": false,
+    "stream": true
+  }
+}

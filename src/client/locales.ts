@@ -11,7 +11,7 @@
  * @module dsh-chatgpt-siwc/client/locales
  */
 
-import { errorEn, errorZh, type ErrorMessageKey } from '../locales/errors.ts'
+import { errorEn, errorZh, type ErrorMessageKey } from 'siwc-core/locales/errors'
 
 /** The card dictionary key an error message key renders under. */
 export type SiwcErrorLocaleKey = `err${Capitalize<ErrorMessageKey>}`
@@ -54,6 +54,9 @@ export const cardEn = {
   signInBody: 'Use the account panel below to sign in in your browser and approve plan access. You can also run dsh-chatgpt-siwc login in a terminal.',
   manageUsage: 'Manage usage (ChatGPT settings)',
 
+  localBurn: 'Local spend meter (provider-reported, recorded here): {requests} requests · {input} input · {cached} cached read · {output} output tokens.',
+  localBurnNote: 'A local record of what this app spent — not the remaining plan budget.',
+
   signInFailed: 'Sign-in could not be completed. Try again.',
   failedAt: 'Stopped at: {stage}', stageListening: 'starting the local listener', stageAuthorize: 'waiting for ChatGPT approval', stageCallback: 'receiving the approval', stageRegistered: 'app registered', stageExchange: 'exchanging the approval for access', stageVerify: 'verifying your identity', stageSave: 'saving the account', stageDone: 'done',
   accountTitle: 'ChatGPT account', accountDescription: 'Connect your account to use its plan in this host.', connected: 'Connected', disconnected: 'Not connected', loading: 'Checking account…', planReady: 'Plan access ready', planMissing: 'Plan access not available', waitingForSignIn: 'Complete sign-in in the browser window.', openSignIn: 'Open sign-in page', cancelSignIn: 'Cancel sign-in', refresh: 'Refresh status', working: 'Working…', signIn: 'Sign in with ChatGPT', reauthorize: 'Reconnect account', signOut: 'Disconnect', signOutConfirmTitle: 'Disconnect this account?', signOutConfirmBody: 'The plugin will attempt to revoke the connection and remove the local account.', keepConnected: 'Keep connected', tokenRefreshes: 'Current access expires',
@@ -91,6 +94,9 @@ export const cardZh: Record<SiwcCardOwnKey, string> = {
   signInTitle: '登录',
   signInBody: '使用下方账户面板在浏览器中登录，并授权套餐访问。你也可以在终端运行 dsh-chatgpt-siwc login。',
   manageUsage: '管理用量（ChatGPT 设置）',
+
+  localBurn: '本地用量计（提供方报告、本地记录）：{requests} 次请求 · {input} 输入 · {cached} 缓存读取 · {output} 输出 tokens。',
+  localBurnNote: '这是本应用消耗的本地记录，不是套餐剩余额度。',
 
   signInFailed: '登录未能完成，请重试。',
   failedAt: '停在：{stage}', stageListening: '启动本地监听', stageAuthorize: '等待 ChatGPT 授权', stageCallback: '接收授权结果', stageRegistered: '应用已注册', stageExchange: '用授权换取访问令牌', stageVerify: '验证身份', stageSave: '保存账户', stageDone: '完成',

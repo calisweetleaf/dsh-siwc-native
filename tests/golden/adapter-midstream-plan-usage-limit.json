@@ -1,0 +1,25 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "text"
+    },
+    {
+      "type": "text-delta",
+      "index": 0,
+      "text": "par"
+    }
+  ],
+  "error": {
+    "code": "QUOTA",
+    "message": "ChatGPT plan usage limit reached for this app or for your plan. Review the applicable limit under Manage usage: https://chatgpt.com/settings/usage"
+  }
+}

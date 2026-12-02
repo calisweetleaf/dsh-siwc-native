@@ -3,7 +3,7 @@
 English | [简体中文](README.zh-CN.md)
 
 [![简体中文](https://img.shields.io/badge/语言-简体中文-8A2BE2)](README.zh-CN.md)
-[![npm version](https://img.shields.io/npm/v/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![npm license](https://img.shields.io/npm/l/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-chatgpt-swic) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/calisweetleaf/badge.svg)](https://hub.xerj.org/contributors/calisweetleaf)
+[![npm version](https://img.shields.io/npm/v/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![npm license](https://img.shields.io/npm/l/dsh-chatgpt-siwc)](https://www.npmjs.com/package/dsh-chatgpt-siwc) [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/calisweetleaf/badge.svg)](https://hub.xerj.org/contributors/calisweetleaf)
 
 A DeepSeek Harness plugin that serves model calls from **your own ChatGPT
 Plus/Pro plan** through the official **Sign in with ChatGPT (SIWC)**
@@ -139,7 +139,7 @@ Efforts come from the selected model's catalog entry. For example, `ultra` appea
 
 The adapter (`src/adapter.ts`) posts `serializeRequest` output to
 `POST /v1/responses` and translates the SSE stream into harness chunks.
-The serializer enforces the plan-usage contract by omission:
+The core wire builder (`siwc-core`) enforces the plan-usage contract by omission:
 
 - `store: false` and `stream: true` on every request.
 - System prompts travel as top-level `instructions`; a system message
@@ -151,10 +151,38 @@ The serializer enforces the plan-usage contract by omission:
 - Provider `subscription_sharing_*` failures (admission or mid-stream)
   surface as plain-language errors pointing at Manage usage.
 
+## Architecture
+
+The repository is an npm workspace with two packages:
+
+- **`dsh-chatgpt-siwc`** (the package root) — the DeepSeek Harness integration
+  shell: the Cordis plugin entry, the `chatgpt` LLM adapter, the settings card
+  and browser bundle, the OAuth/account store, and the CLI. This is the only
+  package that imports the DSH host SDK (`@deepseek-ai/*`).
+- **`siwc-core`** (`packages/siwc-core`) — the portable engine: the semantic
+  request IR, the stable stream-event model and Responses SSE translator, the
+  thinking smoother, the error/i18n closure, the account/store/oauth type
+  contracts, the host-agnostic engine client and account session, and the
+  Responses wire builder. It has **zero host imports and zero `node:*`
+  imports**, so the same engine runs under Node, a browser, or another runtime.
+
+The host wires the real platform mechanisms into the core **by reference** —
+the store/oauth functions, the `dsh-llm` error predicates, and the platform
+hasher (`node:crypto`) — rather than the core reimplementing them. The core
+ships a dependency-free pure-TS SHA-256 default that is byte-identical to
+`node:crypto`, so the wire builder's `prompt_cache_key` and replay key stay
+stable across runtimes.
+
+An import-boundary test enforces the split: the core package has an empty
+allowlist (no host SDK, no `node:*`), and the host shell's SDK imports are
+confined to a named, shrink-only set of integration files. Golden fixtures pin
+the wire bytes and stream chunks, so the extraction never changes what the
+model sees.
+
 ## Development
 
 ```bash
-npm run build      # server (tsconfig.build.json) + client bundle (esbuild → lib/client.js)
+npm run build      # core (siwc-core) + server (tsconfig.build.json) + client bundle (esbuild → lib/client.js)
 npm run typecheck  # both projects, noEmit
 npm test           # build, then vitest
 ```

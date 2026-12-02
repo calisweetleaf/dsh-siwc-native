@@ -1,0 +1,7 @@
+{
+  "chunks": [],
+  "error": {
+    "code": "AUTH",
+    "message": "ChatGPT plan usage was not granted at sign-in. Sign in again and approve plan usage on the consent screen."
+  }
+}

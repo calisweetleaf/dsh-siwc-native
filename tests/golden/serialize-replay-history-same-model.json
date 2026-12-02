@@ -1,0 +1,47 @@
+{
+  "request": {
+    "model": "gpt-test",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "hi"
+          }
+        ]
+      },
+      {
+        "type": "reasoning",
+        "summary": [
+          {
+            "type": "summary_text",
+            "text": "think"
+          }
+        ],
+        "encrypted_content": "ENC1"
+      },
+      {
+        "type": "function_call",
+        "call_id": "call_1",
+        "name": "ping",
+        "arguments": "{}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call_1",
+        "output": "pong"
+      }
+    ],
+    "reasoning": {
+      "effort": "high",
+      "summary": "auto"
+    },
+    "include": [
+      "reasoning.encrypted_content"
+    ],
+    "store": false,
+    "stream": true
+  }
+}

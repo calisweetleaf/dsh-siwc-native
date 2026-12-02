@@ -13,8 +13,8 @@
  * @module dsh-chatgpt-siwc/api-origin
  */
 
-import { API_BASE_URL } from './constants.ts'
-import { SiwcError } from './errors.ts'
+import { API_BASE_URL } from 'siwc-core/constants'
+import { SiwcError } from 'siwc-core/errors'
 
 /** The one public origin the plan token is scoped to. */
 export const API_ORIGIN = new URL(API_BASE_URL).origin

@@ -13,8 +13,9 @@ import { stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CALLBACK_PATH, PREFERRED_CALLBACK_PORT } from './constants.ts'
+import { CALLBACK_PATH, PREFERRED_CALLBACK_PORT } from 'siwc-core/constants'
 import { AccountsStore, isSignedIn, planGranted } from './store.ts'
+import type { SiwcAccountsStore } from './store.ts'
 
 /** The package root and version of the code that is actually running. */
 export function loadedIdentity(): { name: string; version: string; root: string } {
@@ -47,7 +48,7 @@ async function fileFacts(path: string): Promise<{ exists: boolean; mode?: string
 }
 
 /** One token-free report. Safe to paste into an issue. */
-export async function doctorReport(store: AccountsStore = new AccountsStore()): Promise<Record<string, unknown>> {
+export async function doctorReport(store: SiwcAccountsStore = new AccountsStore()): Promise<Record<string, unknown>> {
   const accounts = await store.accounts().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
   const active = await store.active().catch(() => undefined)
   return {

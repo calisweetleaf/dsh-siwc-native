@@ -16,11 +16,11 @@
  * @module dsh-chatgpt-siwc/pages
  */
 
-import { htmlLang, localeFromAcceptLanguage, type Locale } from './i18n.ts'
-import { localizeMessage } from './errors.ts'
+import { htmlLang, localeFromAcceptLanguage, type Locale } from 'siwc-core/i18n'
+import { localizeMessage } from 'siwc-core/errors'
 import { pageMessages, type PageMessageKey } from './locales/pages.ts'
 
-export type { Locale } from './i18n.ts'
+export type { Locale } from 'siwc-core/i18n'
 
 const STYLE = `
   :root { color-scheme: light; }

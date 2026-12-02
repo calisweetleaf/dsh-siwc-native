@@ -48,3 +48,21 @@ describe('account lifecycle Remote', () => {
     await controller.dispose()
   })
 })
+
+
+describe('status spend disclosure', () => {
+  it('exposes the token-free local spend meter once usage is recorded', async () => {
+    const store = await signedInStore()
+    const controller = new SiwcAccountController(new Context(), { store: () => store, agentNameHint: () => 'Test', auth: { login: pendingLogin, logout: async () => ({ revoked: false }) } })
+    try {
+      expect((await controller.getStatus()).account?.usage).toBeUndefined()
+      const account = (await store.active())!
+      await store.recordUsage(account, { inputTokens: 60, outputTokens: 20, cacheReadTokens: 40, reasoningTokens: 8 })
+      const status = await controller.getStatus()
+      expect(status.account?.usage).toMatchObject({ requests: 1, inputTokens: 60, cacheReadTokens: 40, outputTokens: 20, reasoningTokens: 8 })
+      const wire = JSON.stringify(status)
+      expect(wire).not.toContain('at-1')
+      expect(wire).not.toContain('rt-1')
+    } finally { await controller.dispose() }
+  })
+})

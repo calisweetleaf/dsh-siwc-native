@@ -5,7 +5,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ISSUER } from '../src/constants.ts'
+import { ISSUER } from 'siwc-core/constants'
 import { AccountsStore, applyTokens } from '../src/store.ts'
 import type { AccountRecord } from '../src/store.ts'
 
@@ -16,7 +16,7 @@ export function tempStore(): AccountsStore {
 }
 
 /** A validated sign-in record with live (never real) credentials. */
-export function accountRecord(options: { clientId?: string; plan?: boolean; expiresIn?: number; subject?: string }): AccountRecord {
+export function accountRecord(options: { clientId?: string; plan?: boolean; expiresIn?: number; subject?: string; earliestRefreshAt?: number | string }): AccountRecord {
   const plan = options.plan !== false
   const record: AccountRecord = {
     email: 'user@example.com',
@@ -33,13 +33,14 @@ export function accountRecord(options: { clientId?: string; plan?: boolean; expi
     id_token: 'idt-1',
     token_type: 'bearer',
     expires_in: options.expiresIn ?? 3600,
+    ...(options.earliestRefreshAt === undefined ? {} : { earliest_refresh_at: options.earliestRefreshAt }),
     scope: plan ? 'openid offline_access chatgpt.tokens.use.direct' : 'openid',
   })
   return record
 }
 
 /** A store holding one signed-in account. */
-export async function signedInStore(options: { plan?: boolean; expiresIn?: number } = {}): Promise<AccountsStore> {
+export async function signedInStore(options: { plan?: boolean; expiresIn?: number; earliestRefreshAt?: number | string } = {}): Promise<AccountsStore> {
   const store = tempStore()
   await store.saveSignIn(accountRecord(options))
   return store

@@ -5,7 +5,7 @@
  *
  * @module dsh-chatgpt-siwc/locales/pages
  */
-import type { Dictionaries } from '../i18n.ts';
+import type { Dictionaries } from 'siwc-core/i18n';
 export declare const pageEn: {
     readonly titleSuffix: "DeepSeek Harness";
     readonly waitingTitle: "Signing in";

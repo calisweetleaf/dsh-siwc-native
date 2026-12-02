@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AGENT_NAME_HINT } from '../src/constants.ts'
+import { DEFAULT_AGENT_NAME_HINT } from 'siwc-core/constants'
 
 const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; dsh: { bundle: { patch: string } } }

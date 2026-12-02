@@ -5,7 +5,7 @@
  * @module dsh-chatgpt-siwc/client/controller
  */
 
-import { RESPONSES_EFFORTS } from '../constants.ts'
+import { RESPONSES_EFFORTS } from 'siwc-core/constants'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ConfigForm as SettingsScope } from '@deepseek-ai/dsh-client-ui-settings/client'

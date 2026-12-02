@@ -7,7 +7,7 @@
  *
  * @module dsh-chatgpt-siwc/doctor
  */
-import { AccountsStore } from './store.ts';
+import type { SiwcAccountsStore } from './store.ts';
 /** The package root and version of the code that is actually running. */
 export declare function loadedIdentity(): {
     name: string;
@@ -15,4 +15,4 @@ export declare function loadedIdentity(): {
     root: string;
 };
 /** One token-free report. Safe to paste into an issue. */
-export declare function doctorReport(store?: AccountsStore): Promise<Record<string, unknown>>;
+export declare function doctorReport(store?: SiwcAccountsStore): Promise<Record<string, unknown>>;

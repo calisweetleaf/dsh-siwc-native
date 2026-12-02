@@ -161,14 +161,28 @@ describe('serializeRequest', () => {
     ])
   })
 
-  it('refuses image input locally rather than silently dropping it', () => {
+  it('names image input in the request rather than silently dropping it', () => {
     const withImage: Message = {
       id: MessageId('test-user-3'),
       role: 'user',
-      content: [{ type: 'image', attachment: undefined as never }, { type: 'text', text: 'look' }],
+      content: [
+        {
+          type: 'image',
+          attachment: {
+            attachmentId: 'sha256:synthetic-image-fixture', mediaType: 'image/png',
+            bytes: 12, width: 2, height: 2, name: 'fixture.png',
+          },
+        } as never,
+        { type: 'text', text: 'look' },
+      ],
       source: { kind: 'user' },
     }
-    expect(() => serializeRequest({ ...baseOptions, messages: [withImage] }))
-      .toThrow(/does not accept image input/u)
+    const body = serializeRequest({ ...baseOptions, messages: [withImage] })
+    const text = body.input
+      .map(item => item.type === 'message' ? item.content.map(part => part.text).join('') : '')
+      .join('')
+    expect(text).toContain('image omitted')
+    expect(text).toContain('sha256:syntheti')
+    expect(text).toContain('look')
   })
 })

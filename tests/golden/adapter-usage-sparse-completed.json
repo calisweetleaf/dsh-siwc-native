@@ -1,0 +1,68 @@
+{
+  "url": "https://api.openai.com/v1/responses",
+  "request": {
+    "model": "gpt-test",
+    "input": [],
+    "reasoning": {
+      "effort": "xhigh",
+      "summary": "auto"
+    },
+    "include": [
+      "reasoning.encrypted_content"
+    ],
+    "store": false,
+    "stream": true
+  },
+  "chunks": [
+    {
+      "type": "block-start",
+      "index": 0,
+      "blockType": "reasoning"
+    },
+    {
+      "type": "reasoning-delta",
+      "index": 0,
+      "text": "reason"
+    },
+    {
+      "type": "block-start",
+      "index": 1,
+      "blockType": "text"
+    },
+    {
+      "type": "text-delta",
+      "index": 1,
+      "text": "answer"
+    },
+    {
+      "type": "block-end",
+      "index": 0,
+      "block": {
+        "type": "reasoning",
+        "text": "reason"
+      }
+    },
+    {
+      "type": "block-end",
+      "index": 1,
+      "block": {
+        "type": "text",
+        "text": "answer"
+      }
+    },
+    {
+      "type": "usage",
+      "usage": {
+        "inputTokens": 4,
+        "outputTokens": 2,
+        "cacheReadTokens": 0
+      }
+    },
+    {
+      "type": "finish",
+      "reason": {
+        "kind": "stop"
+      }
+    }
+  ]
+}
