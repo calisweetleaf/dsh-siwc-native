@@ -42,7 +42,7 @@ either tree's error dictionary (69 keys, zero difference).
 Verification on this branch (real exit codes):
 - `npm install` exit 0; `node_modules/siwc-core -> ../packages/siwc-core`.
 - `npm run typecheck` exit 0.
-- `npm test`: **590 passing / 590, 33 files**.
+- `npm test`: **591 passing / 591, 33 files**.
 - `npm pack`: 161 files, 68 `node_modules/siwc-core` entries, no probe, no forbidden
   artifacts.
 - The tarball was installed into an empty directory and imported: plugin entry (43

@@ -1,6 +1,7 @@
 {
   "name": "siwc-core",
   "version": "0.0.0",
+  "private": true,
   "description": "Portable SIWC engine core (provisional name; pre-1.0) - host-free request IR, stable stream events, responses translator, thinking smoother, error/i18n closure, account/store/oauth type contracts, and the host-agnostic engine client + account session, the portable Responses wire builder, and a byte-identical portable Hasher. Zero host imports, zero node:*.",
   "type": "module",
   "license": "MIT",

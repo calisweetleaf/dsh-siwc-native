@@ -150,6 +150,11 @@
   `bundleDependencies: ["siwc-core"]` 把 `node_modules/siwc-core` 随 tarball
   一起发布；没有它，每次安装都会在导入时失败（由
   `tests/package-metadata.test.ts` 强制执行）。
+- **只有插件本身可发布。**`packages/siwc-core/package.json` 现在标记为
+  `private: true`，因此内部引擎绝不会作为第二个公开产品被发布。对外发布的
+  产品仍是 `dsh-chatgpt-siwc`，只有一条 Cordis 行（`id`/`name` 为
+  `dsh-chatgpt-siwc`，provider 为 `siwc-dsh-core`）和一个 `bin`。已验证捆绑
+  私有 workspace 仍会打包全部 68 个 core 条目。
 - **规范仓库 URL。**`homepage`、`repository`、`bugs` 现在指向
   `calisweetleaf/dsh-siwc-native`（此前指向拼错的 `dsh-chatgpt-swic`）。
   包名和 `bin` 不变。
@@ -173,7 +178,7 @@
 | --- | --- |
 | `npm ci` | 退出码 0 |
 | `npm run typecheck` | 退出码 0（核心 + 服务端 + 客户端） |
-| `npm test` | 590 / 590 通过，33 个文件 |
+| `npm test` | 591 / 591 通过，33 个文件 |
 | `npm pack` | 161 个文件，68 个在 `node_modules/siwc-core` 下；无探针 |
 | 已安装 tarball 的导入 | 插件入口、浏览器 bundle 和六个 `siwc-core` 子路径全部可导入 |
 | `npm publish --dry-run` | 退出码 0 |

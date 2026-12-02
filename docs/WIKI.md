@@ -8,7 +8,7 @@ wiki:
   translations:
     zh-CN: WIKI.zh-CN.md        # each translation stores the sha256 of this file's body in its own header
   publish_as: Home.md           # name inside calisweetleaf/dsh-siwc-native.wiki.git (zh-CN -> Home-zh-CN.md); sync rewrites WIKI*.md links to wiki page names
-  release_note: 2.1.0 facts were verified on the release/2.1.0 working tree — npm ci, typecheck exit 0, 590/590 tests across 33 files, npm pack 161 files with node_modules/siwc-core bundled, and the packed tarball installed into an empty directory and imported. The live cache hit rate is still unmeasured; see Results and evidence.
+  release_note: 2.1.0 facts were verified on the release/2.1.0 working tree — npm ci, typecheck exit 0, 591/591 tests across 33 files, npm pack 161 files with node_modules/siwc-core bundled, and the packed tarball installed into an empty directory and imported. The live cache hit rate is still unmeasured; see Results and evidence.
 Rules: every number, benchmark, and capability claim carries an evidence pointer
 (file:line, test name, run id, or release asset). No pointer, no claim. Delete any
 section that does not answer a reader question for this repo.
@@ -264,9 +264,9 @@ Measured results only. Anything not yet measured is labelled as such — there i
 
 | Metric | Value | Setup | Reproduce |
 | --- | --- | --- | --- |
-| Tests | 590 / 590 pass, 33 files | 2.1.0 on branch `release/2.1.0`, Node 24.22.1, local run 2026-12-02 | `npm ci && npm test` |
+| Tests | 591 / 591 pass, 33 files | 2.1.0 on branch `release/2.1.0`, Node 24.22.1, local run 2026-12-02 | `npm ci && npm test` |
 | Typecheck | exit 0 (core + server + client) | Same run as above | `npm run typecheck` |
-| Pack | 161 files, 68 of them under `node_modules/siwc-core` | `npm pack` on 2.1.0; 311.1 kB packed, 1.1 MB unpacked | `npm pack` |
+| Pack | 161 files, 68 of them under `node_modules/siwc-core` | `npm pack` on 2.1.0; 311.4 kB packed, 1.1 MB unpacked | `npm pack` |
 | Installed-tarball import | Plugin entry (43 exports, `apply` a function), browser bundle registers one row, and `siwc-core`, `siwc-core/core/engine/client`, `siwc-core/core/wire/request`, `siwc-core/core/stream/translator`, `siwc-core/errors`, `siwc-core/hasher` all import | The packed 2.1.0 tgz installed into an empty directory, 2026-12-02 | `npm install <tgz>` then `node` import probe |
 | CI | success on main `02013f2`, Node 22 + 24 | GitHub Actions, push event, 2026-11-10T10:10:28Z, run of `.github/workflows/ci.yml` (checkout → setup-node → `npm ci` → typecheck → `npm test` → `npm pack --dry-run`) | [Actions run](https://github.com/calisweetleaf/dsh-siwc-native/actions) |
 | Prompt-cache affinity, independent bench | Body `prompt_cache_key` alone: 0.00 cached in 6/6 runs. With `session_id` header: 0.91–0.98 in 6/6 runs, two models. Body key made no measurable difference once the header was present | Kogen Bench round `chatgpt-session-cache-1`, synthetic 8-turn conversation on the ChatGPT-subscription Responses route (`api.openai.com/v1/responses`) — the same route this plugin uses | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
@@ -376,7 +376,7 @@ import { setHasher } from 'siwc-core/hasher'
 | SIWC sign-in (dynamic registration, PKCE, JWKS, refresh) | Working | Operator report + `tests/oauth.test.ts`, `tests/login-recovery.test.ts`; live sign-in is an operator step, never an automated test |
 | Model discovery (live `/v1/models`, per-account cache) | Working | `src/oauth.ts` (`fetchModels`); `tests/oauth.test.ts` |
 | Per-model efforts in picker | Working | Ultra shown for GPT-6.1 Terra in the native picker (v0.2.1-rc.3 release notes) |
-| Prompt cache (key + header + in-history + replay) | Partial | Code verified: 590/590 tests incl. round-trip through the host's own `AssistantStreamAccumulator` + `BlockAssembler`, and 40 golden fixtures pinning the wire bytes. Live hit rate not measured; plan-token acceptance of `include` + `prompt_cache_key` unverified |
+| Prompt cache (key + header + in-history + replay) | Partial | Code verified: 591/591 tests incl. round-trip through the host's own `AssistantStreamAccumulator` + `BlockAssembler`, and 40 golden fixtures pinning the wire bytes. Live hit rate not measured; plan-token acceptance of `include` + `prompt_cache_key` unverified |
 | Portable core extraction (`siwc-core`) | Working | Zero host and `node:*` imports enforced by `tests/architecture.test.ts`; bundled into the tarball and import-verified after install |
 | Pre-header admission deadline | Working | Ported from published 2.0.0 (which 2.0.2 reverted); `tests/admission-deadline.test.ts` (8 tests) |
 | Live Ultra inference | Not tested | — |
@@ -434,7 +434,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for the 2.1.0 entry grouped by phase, and th
 
 | Version | Date | Highlights |
 | --- | --- | --- |
-| 2.1.0 | 2026-12-02 | The rc.5 engine line ported onto main: reliability, auth hardening, catalog freshness, UX, the live probe, and the host-free `siwc-core` extraction (bundled). Pre-header admission deadline ported from 2.0.0. 590/590 tests, 33 files; 161-file tarball |
+| 2.1.0 | 2026-12-02 | The rc.5 engine line ported onto main: reliability, auth hardening, catalog freshness, UX, the live probe, and the host-free `siwc-core` extraction (bundled). Pre-header admission deadline ported from 2.0.0. 591/591 tests, 33 files; 161-file tarball |
 | 2.0.2 (npm) | 2026-11-11 | Cache-affinity and reasoning fixes on the 2.0.x label; reverted the 2.0.0 adapter/locale additions |
 | 2.0.1 (npm) | 2026-11-10 | Published to npm; does **not** contain the rc.5 engine line |
 | 2.0.0 (npm) | 2026-11-10 | Published to npm; added the pre-header deadline and bilingual provider messages (both reverted in 2.0.2) |
@@ -482,4 +482,4 @@ There is no `CITATION.cff` and no DOI yet, so cite the repo directly:
 
 ---
 
-<sub>Facts checked against `main` at `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` and the `release/2.1.0` working tree on 2026-12-02 (Node 24.22.1): typecheck exit 0, 590/590 tests across 33 files, `npm pack` 161 files with `node_modules/siwc-core` bundled, tarball installed and imported. Translations: [简体中文](WIKI.zh-CN.md).</sub>
+<sub>Facts checked against `main` at `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` and the `release/2.1.0` working tree on 2026-12-02 (Node 24.22.1): typecheck exit 0, 591/591 tests across 33 files, `npm pack` 161 files with `node_modules/siwc-core` bundled, tarball installed and imported. Translations: [简体中文](WIKI.zh-CN.md).</sub>

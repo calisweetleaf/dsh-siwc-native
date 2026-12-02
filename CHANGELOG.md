@@ -177,6 +177,12 @@ them.
   npm, so `bundleDependencies: ["siwc-core"]` ships `node_modules/siwc-core`
   inside the tarball; without it every install would fail at import time
   (enforced by `tests/package-metadata.test.ts`).
+- **Only the plugin is publishable.** `packages/siwc-core/package.json` is now
+  `private: true`, so the internal engine can never be published as a second
+  public product. The shipped product remains `dsh-chatgpt-siwc`, with one
+  Cordis row (`id`/`name` `dsh-chatgpt-siwc`, provider `siwc-dsh-core`) and one
+  `bin`. Bundling a private workspace was verified to still pack all 68 core
+  entries.
 - **Canonical repository URLs.** `homepage`, `repository`, and `bugs` now point
   at `calisweetleaf/dsh-siwc-native` (they previously pointed at the misspelled
   `dsh-chatgpt-swic`). The package name and `bin` are unchanged.
@@ -202,7 +208,7 @@ Local run on branch `release/2.1.0`, Node 24.22.1, 2026-12-02:
 | --- | --- |
 | `npm ci` | exit 0 |
 | `npm run typecheck` | exit 0 (core + server + client) |
-| `npm test` | 590 / 590 pass, 33 files |
+| `npm test` | 591 / 591 pass, 33 files |
 | `npm pack` | 161 files, 68 under `node_modules/siwc-core`; no probe |
 | Installed-tarball import | plugin entry, browser bundle, and six `siwc-core` subpaths all import |
 | `npm publish --dry-run` | exit 0 |

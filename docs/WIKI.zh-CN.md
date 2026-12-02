@@ -2,10 +2,10 @@
 wiki:
   lang: zh-CN
   translation_of: WIKI.md
-  source_sha256: 67c91ad179955aa68bb41780b361cf4594cf88d5f4f48f91e76488ec5b84a726   # sha256 of WIKI.md body at translation time; mismatch = stale
+  source_sha256: 620108aac021f4bb90fee8019818f5ad2b5e5b228f544a427b5b403f3bc01815   # sha256 of WIKI.md body at translation time; mismatch = stale
   source_commit: 883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53
   publish_as: Home-zh-CN.md
-  release_note: 2.1.0 的事实是在 release/2.1.0 工作树上验证的——npm ci、类型检查退出码 0、590/590 测试（33 个文件）、npm pack 161 个文件并捆绑 node_modules/siwc-core，且打包好的 tarball 已安装进一个空目录并导入。实时缓存命中率仍未测量；见“结果与证据”。
+  release_note: 2.1.0 的事实是在 release/2.1.0 工作树上验证的——npm ci、类型检查退出码 0、591/591 测试（33 个文件）、npm pack 161 个文件并捆绑 node_modules/siwc-core，且打包好的 tarball 已安装进一个空目录并导入。实时缓存命中率仍未测量；见“结果与证据”。
 Translate prose and table text. Keep code, commands, paths, keys, and numbers unchanged.
 If source_sha256 no longer matches WIKI.md, put the stale banner at the top until re-translated.
 -->
@@ -262,9 +262,9 @@ npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/si
 
 | 指标 | 数值 | 环境 | 复现 |
 | --- | --- | --- | --- |
-| 测试 | 590 / 590 通过，33 个文件 | 分支 `release/2.1.0` 上的 2.1.0，Node 24.22.1，2026-12-02 本地运行 | `npm ci && npm test` |
+| 测试 | 591 / 591 通过，33 个文件 | 分支 `release/2.1.0` 上的 2.1.0，Node 24.22.1，2026-12-02 本地运行 | `npm ci && npm test` |
 | 类型检查 | 退出码 0（核心 + 服务端 + 客户端） | 与上面同一轮运行 | `npm run typecheck` |
-| 打包 | 161 个文件，其中 68 个在 `node_modules/siwc-core` 下 | 对 2.1.0 运行 `npm pack`；打包后 311.1 kB，解包后 1.1 MB | `npm pack` |
+| 打包 | 161 个文件，其中 68 个在 `node_modules/siwc-core` 下 | 对 2.1.0 运行 `npm pack`；打包后 311.4 kB，解包后 1.1 MB | `npm pack` |
 | 已安装 tarball 的导入 | 插件入口（43 个导出，`apply` 是函数）、浏览器 bundle 注册一行，且 `siwc-core`、`siwc-core/core/engine/client`、`siwc-core/core/wire/request`、`siwc-core/core/stream/translator`、`siwc-core/errors`、`siwc-core/hasher` 全部可导入 | 把打包好的 2.1.0 tgz 装进一个空目录，2026-12-02 | `npm install <tgz>` 后用 `node` 做导入探测 |
 | CI | main `02013f2` 上成功，Node 22 + 24 | GitHub Actions，push 事件，2026-11-10T10:10:28Z，运行 `.github/workflows/ci.yml`（checkout → setup-node → `npm ci` → 类型检查 → `npm test` → `npm pack --dry-run`） | [Actions 运行记录](https://github.com/calisweetleaf/dsh-siwc-native/actions) |
 | 提示缓存亲和性，独立基准 | 仅请求体 `prompt_cache_key`：6/6 次缓存为 0.00。加 `session_id` 请求头：6/6 次为 0.91–0.98，两个模型。一旦有了请求头，请求体键就没有可测量的差别 | Kogen Bench 回合 `chatgpt-session-cache-1`，在 ChatGPT 订阅 Responses 路由（`api.openai.com/v1/responses`）上的合成 8 轮对话——与本插件用的路由相同 | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
@@ -374,7 +374,7 @@ import { setHasher } from 'siwc-core/hasher'
 | SIWC 登录（动态注册、PKCE、JWKS、刷新） | 可用 | 操作者报告 + `tests/oauth.test.ts`、`tests/login-recovery.test.ts`；实时登录是操作者步骤，绝不是自动化测试 |
 | 模型发现（实时 `/v1/models`，按账户缓存） | 可用 | `src/oauth.ts`（`fetchModels`）；`tests/oauth.test.ts` |
 | 选择器里的按模型力度 | 可用 | 原生选择器为 GPT-6.1 Terra 显示了 Ultra（v0.2.1-rc.3 发布说明） |
-| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：590/590 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返，以及钉住线上字节的 40 个 golden fixture。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
+| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：591/591 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返，以及钉住线上字节的 40 个 golden fixture。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
 | 可移植核心提取（`siwc-core`） | 可用 | 零宿主和 `node:*` 导入，由 `tests/architecture.test.ts` 强制执行；捆绑进 tarball，并在安装后做了导入验证 |
 | 响应头前准入截止 | 可用 | 从已发布的 2.0.0 移植（2.0.2 曾回退）；`tests/admission-deadline.test.ts`（8 个测试） |
 | 实时 Ultra 推理 | 未测试 | — |
@@ -432,7 +432,7 @@ npm pack --dry-run
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
-| 2.1.0 | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、在线探针，以及不含宿主的 `siwc-core` 提取（捆绑）。从 2.0.0 移植了响应头前准入截止。590/590 测试，33 个文件；161 个文件的 tarball |
+| 2.1.0 | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、在线探针，以及不含宿主的 `siwc-core` 提取（捆绑）。从 2.0.0 移植了响应头前准入截止。591/591 测试，33 个文件；161 个文件的 tarball |
 | 2.0.2（npm） | 2026-11-11 | 2.0.x 标签上的缓存亲和性与推理修复；回退了 2.0.0 的适配器/locale 新增 |
 | 2.0.1（npm） | 2026-11-10 | 发布到 npm；**不包含** rc.5 引擎线 |
 | 2.0.0（npm） | 2026-11-10 | 发布到 npm；新增响应头前截止和双语提供方消息（两者都在 2.0.2 回退） |
@@ -480,4 +480,4 @@ npm pack --dry-run
 
 ---
 
-<sub>事实于 2026-12-02 对照 `main` 的 `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` 和 `release/2.1.0` 工作树核对（Node 24.22.1）：类型检查退出码 0，590/590 测试、33 个文件，`npm pack` 161 个文件并捆绑 `node_modules/siwc-core`，tarball 已安装并导入。英文原文：[English](WIKI.md)。</sub>
+<sub>事实于 2026-12-02 对照 `main` 的 `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` 和 `release/2.1.0` 工作树核对（Node 24.22.1）：类型检查退出码 0，591/591 测试、33 个文件，`npm pack` 161 个文件并捆绑 `node_modules/siwc-core`，tarball 已安装并导入。英文原文：[English](WIKI.md)。</sub>

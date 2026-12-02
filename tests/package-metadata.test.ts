@@ -43,3 +43,24 @@ it('keeps the live probe out of the published tarball', async () => {
     expect(manifest.files).toContain(excluded)
   }
 })
+
+it('publishes only the plugin: the bundled core is marked private', async () => {
+  // The shipped product is dsh-chatgpt-siwc. siwc-core is an internal engine
+  // package that travels inside the tarball; `private: true` makes it
+  // unpublishable on its own, so it can never become a second public product.
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
+    name: string
+    private?: boolean
+    bin: Record<string, string>
+  }
+  const core = JSON.parse(
+    await readFile(new URL('../packages/siwc-core/package.json', import.meta.url), 'utf8'),
+  ) as { name: string; version: string; private?: boolean }
+
+  expect(manifest.name).toBe('dsh-chatgpt-siwc')
+  expect(manifest.private ?? false).toBe(false)
+  expect(Object.keys(manifest.bin)).toEqual(['dsh-chatgpt-siwc'])
+  expect(core.name).toBe('siwc-core')
+  expect(core.version).toBe('0.0.0')
+  expect(core.private).toBe(true)
+})
