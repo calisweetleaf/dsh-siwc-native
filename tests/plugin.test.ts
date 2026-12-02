@@ -11,8 +11,11 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { ChatGptSiwcAdapter } from '../src/adapter.ts'
-import { apply, Config, SETTINGS_NS } from '../src/index.ts'
+import type { SiwcDiscoveryToolDefinition } from '../src/discover.ts'
+import { apply, Config, inject, SETTINGS_NS } from '../src/index.ts'
 import type { PluginConfig } from '../src/index.ts'
+import { modelCatalogEndpoint } from '../src/oauth.ts'
+import { signedInStore } from './store-fixture.ts'
 
 interface SectionHooks {
   validate: (value: unknown) => void
@@ -21,13 +24,20 @@ interface SectionHooks {
 }
 
 /** The mocked plugin context with its captured hooks and handles. */
-function mockContext() {
+function mockContext(options: { withTools?: boolean } = {}) {
   const disposers: (() => void)[] = []
+  const toolDisposers: (() => void)[] = []
+  const registeredTools: SiwcDiscoveryToolDefinition[] = []
+  const toolDisposeSpy = vi.fn()
   const replaceAdapter = vi.fn()
   const registerAdapter = vi.fn(() => Object.assign(vi.fn(), { replace: replaceAdapter }))
   const replaceDirectory = vi.fn()
   const registerConfigurableProviders = vi.fn(() => Object.assign(vi.fn(), { replace: replaceDirectory }))
   const registerModelDiscovery = vi.fn(() => vi.fn())
+  const registerTool = vi.fn((tool: SiwcDiscoveryToolDefinition) => {
+    registeredTools.push(tool)
+    return toolDisposeSpy
+  })
   const installSection = vi.fn((
     _owner: Context,
     ns: string,
@@ -45,6 +55,7 @@ function mockContext() {
     llm: { registerAdapter, registerConfigurableProviders, registerModelDiscovery },
     logger: { error: vi.fn(), warn: vi.fn() },
     settings: { installSection },
+    ...(options.withTools ? { tools: { register: registerTool } } : {}),
     effect: (execute: () => () => void) => {
       disposers.push(execute())
     },
@@ -52,7 +63,29 @@ function mockContext() {
       for (const name of names) injected[name] = callback
     },
   }
-  return { ctx, disposers, captured, replaceAdapter, replaceDirectory, registerAdapter, registerConfigurableProviders, registerModelDiscovery, installSection, injected }
+  const toolsCtx = {
+    ...(options.withTools ? { tools: { register: registerTool } } : {}),
+    effect: (execute: () => () => void) => {
+      toolDisposers.push(execute())
+    },
+  }
+  return {
+    ctx,
+    toolsCtx,
+    disposers,
+    toolDisposers,
+    registeredTools,
+    toolDisposeSpy,
+    registerTool,
+    captured,
+    replaceAdapter,
+    replaceDirectory,
+    registerAdapter,
+    registerConfigurableProviders,
+    registerModelDiscovery,
+    installSection,
+    injected,
+  }
 }
 
 function storeConfig(): PluginConfig {
@@ -63,6 +96,8 @@ describe('apply', () => {
   it('registers the siwc-dsh-core route, directory entry, discovery hook, and a settings section', () => {
     const mock = mockContext()
     apply(mock.ctx as never, storeConfig())
+
+    expect(inject).toEqual(['llm'])
 
     expect(mock.registerAdapter).toHaveBeenCalledTimes(1)
     expect(mock.registerAdapter.mock.calls[0][0]).toEqual(['siwc-dsh-core'])
@@ -86,6 +121,49 @@ describe('apply', () => {
 
     // Two effects hold: the registrations' teardown and the discovery offer.
     expect(mock.disposers).toHaveLength(2)
+
+    // Without a tools service mounted, apply still loaded cleanly and invoking
+    // the optional tools hook without tools.register is a safe no-op.
+    expect(mock.injected['tools']).toBeDefined()
+    expect(() => mock.injected['tools'](mock.toolsCtx)).not.toThrow()
+    expect(mock.registeredTools).toHaveLength(0)
+  })
+
+  it('registers siwc_discover via optional tools service, executes end-to-end, and disposes on unload', async () => {
+    const store = await signedInStore({ plan: true })
+    await store.saveModels(
+      { client_id: 'oaiapp_test', subject: 'sub-1' },
+      modelCatalogEndpoint(),
+      [{ slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, reasoningEfforts: ['medium', 'high'] }],
+    )
+
+    const mock = mockContext({ withTools: true })
+    apply(mock.ctx as never, { storePath: store.path, provider: 'custom-siwc', agentNameHint: 'Custom Agent' })
+
+    expect(mock.injected['tools']).toBeDefined()
+    mock.injected['tools'](mock.toolsCtx)
+
+    expect(mock.registerTool).toHaveBeenCalledTimes(1)
+    const tool = mock.registeredTools[0]!
+    expect(tool.name).toBe('siwc_discover')
+    expect(tool.isConcurrencySafe({})).toBe(true)
+    expect(tool.isConcurrencySafe({ refresh: true })).toBe(false)
+
+    const report = await tool.execute({ action: 'all', refresh: false, lang: 'en' }, {})
+    expect(report.plugin.provider).toBe('custom-siwc')
+    expect(report.plugin.agentNameHint).toBe('Custom Agent')
+    expect(report.auth.signedIn).toBe(true)
+    expect(report.auth.planGranted).toBe(true)
+    expect(report.models.source).toBe('cache')
+    expect(report.models.items).toEqual([
+      { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, efforts: ['medium', 'high'] },
+    ])
+
+    // Unloading disposes the registered siwc_discover tool handle.
+    expect(mock.toolDisposers).toHaveLength(1)
+    expect(mock.toolDisposeSpy).not.toHaveBeenCalled()
+    for (const dispose of mock.toolDisposers) dispose()
+    expect(mock.toolDisposeSpy).toHaveBeenCalledTimes(1)
   })
 
   it('swaps the route atomically when a settings change renames the provider', () => {

@@ -32,6 +32,18 @@ What 2.1.0 adds over 2.0.2:
    lifetime. `tests/admission-deadline.test.ts` (8 tests) pins all of it.
 4. Everything from patches 0001-0034: reliability repairs, auth hardening, catalog
    handling, UX, the live probe, and the golden-fixture suite.
+5. **DSH discovery metadata & `siwc_discover` tool (R4):**
+   - `package.json` adds `icon: "./visual/icon.svg"`, `exports["./discover"]`,
+     `dsh.manifestVersion: 1`, `dsh.bundle.listedByDefault: true`, `dsh.bundle.patch`,
+     and `dsh.client`; `locale/{en,zh}.json` carry bilingual descriptions.
+   - Host-free `src/discover.ts` implements `discoverSiwc` and `createSiwcDiscoveryTool`
+     (`siwc_discover`), optionally registered in `src/index.ts` via
+     `ctx.inject(['tools'], ...)` without adding `tools` to `inject = ['llm']`.
+   - `src/bin.ts` and `src/locales/cli.ts` add `dsh-chatgpt-siwc discover [--refresh] [--json] [--store <path>] [--lang zh|en]`.
+   - Stale comments in `src/index.ts` were updated (`siwc-dsh-core`, `300000 ms (300 seconds)`).
+6. **Public workspace reconciliation:** the sibling package workspace was synchronized
+   byte-for-byte with `dsh-siwc-native`, stale `0.2.1-rc.5` `src/{account-types,constants,errors,i18n}.ts`
+   removed, and unique zip archives moved out of both release trees.
 
 Dropped from 2.0.0 with justification: the bilingual `providerMessage()` concatenation and
 the `stream()`/`streamRequest()` split. This tree localizes at the UI/CLI layer
@@ -40,26 +52,22 @@ the harness vocabulary; 2.0.2 itself reverted both. The six 2.0.0 locale keys we
 either tree's error dictionary (69 keys, zero difference).
 
 Verification on this branch (real exit codes):
-- `npm install` exit 0; `node_modules/siwc-core -> ../packages/siwc-core`.
+- `npm install` / `npm ci` exit 0; `node_modules/siwc-core -> ../packages/siwc-core`.
 - `npm run typecheck` exit 0.
-- `npm test`: **591 passing / 591, 33 files**.
-- `npm pack`: 161 files, 68 `node_modules/siwc-core` entries, no probe, no forbidden
-  artifacts.
-- The tarball was installed into an empty directory and imported: plugin entry (43
-  exports, `apply` is a function), the client bundle through a stubbed
-  `window.__ModuleLoader__`, and `siwc-core` subpaths (`core/engine/client`,
-  `core/wire/request`, `core/ir`, `errors`, `hasher`) from inside the installed package.
+- `npm test`: **604 passing / 604, 34 files** (both `dsh-siwc-native` and public workspace `siwc:check`).
+- `npm pack`: **165 packed files** (68 `node_modules/siwc-core` entries, `335.3 kB` packed, `1.3 MB` unpacked), no probe, no forbidden artifacts.
+- R4 discovery & standalone verification: `dsh-chatgpt-siwc discover --json` and `--lang zh` exit 0; `assertSupportedJsonSchema` and `validateJsonSchemaValue` pass on `siwc_discover` schemas and output; standalone tarball unpacked with zero `@deepseek-ai/*` on disk passed `doctor`, `discover`, and `dshVaultPlatform` lock/tilde parity.
+- The tarball was installed and verified in an isolated `DSH_HOME` profile and re-linked into `~/.dsh/profiles/web`: plugin entry (48 runtime exports, `apply` is a function), `./discover`, the client bundle through a stubbed `window.__ModuleLoader__`, and `siwc-core` subpaths (`core/engine/client`, `core/wire/request`, `core/ir`, `errors`, `hasher`) from inside the installed package.
 
 Release boundary: no tokens, account data, `.surgeon/`, lab paths, or zip archives in git
 or in the tarball. `tests/release-artifact.test.ts` enforces this; `filetree.md` carries a
 repo-relative root, not an absolute home path.
 
 Open items (not done, not claimed): image/file input is still **text-only**; the live
-prompt-cache probe has **not** been run against the upstream API; the npm package name
-still carries the ChatGPT mark (`dsh-chatgpt-siwc`) and was deliberately left unchanged.
-`src/index.ts` doc comments still say "default 120 seconds" for `streamIdleTimeoutMs`
-while the adapter falls back to 300000 ms - a stale comment, flagged rather than silently
-changed.
+prompt-cache probe has **not** been run against the upstream API; live Ultra inference has
+**not** been tested; the npm package name still carries the ChatGPT mark
+(`dsh-chatgpt-siwc`) and was deliberately left unchanged. (The formerly stale `src/index.ts`
+`120 seconds` / `chatgpt` comments were fixed to `300000 ms (300 seconds)` / `siwc-dsh-core`.)
 
 ---
 

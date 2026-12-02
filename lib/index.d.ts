@@ -1,6 +1,6 @@
 /**
  * DeepSeek Harness plugin entry (Cordis): registers one LLM provider
- * route — `chatgpt` by default — backed by the official Sign in with
+ * route — `siwc-dsh-core` by default — backed by the official Sign in with
  * ChatGPT flow and the public Responses API.
  *
  * Boundaries this plugin keeps:
@@ -30,7 +30,7 @@ export declare const SETTINGS_NS = "dsh-chatgpt-siwc";
 /** Provider route registered when the config names none. */
 export declare const DEFAULT_PROVIDER = "siwc-dsh-core";
 export interface PluginConfig {
-    /** Provider route to register. Default: `chatgpt`. */
+    /** Provider route to register. Default: `siwc-dsh-core`. */
     provider?: string;
     /** App name shown at first registration. Use one name consistently. */
     agentNameHint?: string;
@@ -42,7 +42,7 @@ export interface PluginConfig {
     modelOverrides?: Record<string, ModelOverride>;
     /** Accounts file override; default is the Harness home location. */
     storePath?: string;
-    /** Maximum time between incoming provider bytes (default 120 seconds). */
+    /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
     streamIdleTimeoutMs?: number;
 }
 /** The same keys after schema resolution: the two defaults are always present. */
@@ -54,7 +54,7 @@ export interface ResolvedConfig {
     /** Per-model metadata corrections (contextWindow / efforts per model id). */
     modelOverrides?: Record<string, ModelOverride>;
     storePath?: string;
-    /** Maximum time between incoming provider bytes (default 120 seconds). */
+    /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
     streamIdleTimeoutMs?: number;
 }
 export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
@@ -105,6 +105,8 @@ export { API_ORIGIN, assertTokenApiBase } from './api-origin.ts';
 export { API_BASE_URL, DEFAULT_AGENT_NAME_HINT, ISSUER, MANAGE_USAGE_URL, PLAN_SCOPE, } from 'siwc-core/constants';
 export { SiwcAccountController } from './account-controller.ts';
 export { doctorReport, loadedIdentity } from './doctor.ts';
+export { createSiwcDiscoveryTool, discoverSiwc, SIWC_DISCOVERY_OUTPUT_SCHEMA, SIWC_DISCOVERY_PARAMETERS_SCHEMA, SIWC_DISCOVERY_TOOL_NAME, } from './discover.ts';
+export type { SiwcCatalogRefresher, SiwcDiscoveryAction, SiwcDiscoveryModelItem, SiwcDiscoveryOptions, SiwcDiscoveryReport, SiwcDiscoveryToolDefinition, SiwcDiscoveryToolDeps, } from './discover.ts';
 export { localizeError, localizeMessage } from 'siwc-core/errors';
 export { pageLocale } from './pages.ts';
 export type { Locale } from 'siwc-core/i18n';

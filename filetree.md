@@ -2,7 +2,7 @@
 
 **Generated:** 2026-12-02
 **Root Path:** `.` (repository root; `node_modules/`, `.git/` and packed `*.tgz` omitted)
-**Tracked files at generation:** 256
+**Tracked files at generation:** 261
 
 ```
 ├── .github
@@ -35,6 +35,9 @@
 │   ├── bin.js.map
 │   ├── client.js
 │   ├── client.js.map
+│   ├── discover.d.ts
+│   ├── discover.js
+│   ├── discover.js.map
 │   ├── doctor.d.ts
 │   ├── doctor.js
 │   ├── doctor.js.map
@@ -178,6 +181,7 @@
 │   ├── adapter.ts
 │   ├── api-origin.ts
 │   ├── bin.ts
+│   ├── discover.ts
 │   ├── doctor.ts
 │   ├── index.ts
 │   ├── jwt.ts
@@ -245,6 +249,7 @@
 │   ├── core-request.test.ts
 │   ├── core-session.test.ts
 │   ├── core-translator.test.ts
+│   ├── discovery.test.ts
 │   ├── golden-capture.test.ts
 │   ├── i18n.test.ts
 │   ├── jwt.test.ts

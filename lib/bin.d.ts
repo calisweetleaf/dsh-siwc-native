@@ -5,6 +5,7 @@
  *
  *   dsh-chatgpt-siwc login [--name "DSH SIWC"] [--new]
  *   dsh-chatgpt-siwc doctor
+ *   dsh-chatgpt-siwc discover [--refresh] [--json]
  *   dsh-chatgpt-siwc status
  *   dsh-chatgpt-siwc models
  *   dsh-chatgpt-siwc logout [--purge]

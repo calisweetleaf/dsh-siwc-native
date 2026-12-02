@@ -2,10 +2,10 @@
 wiki:
   lang: zh-CN
   translation_of: WIKI.md
-  source_sha256: 620108aac021f4bb90fee8019818f5ad2b5e5b228f544a427b5b403f3bc01815   # sha256 of WIKI.md body at translation time; mismatch = stale
+  source_sha256: 7302184ea65a53b056de497ae65eea16e8346b4c9f89e16be6b222de60a10827   # sha256 of WIKI.md body at translation time; mismatch = stale
   source_commit: 883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53
   publish_as: Home-zh-CN.md
-  release_note: 2.1.0 的事实是在 release/2.1.0 工作树上验证的——npm ci、类型检查退出码 0、591/591 测试（33 个文件）、npm pack 161 个文件并捆绑 node_modules/siwc-core，且打包好的 tarball 已安装进一个空目录并导入。实时缓存命中率仍未测量；见“结果与证据”。
+  release_note: 2.1.0 的事实是在 release/2.1.0 工作树上验证的（npm ci、typecheck 退出码 0、34 个文件共 604/604 测试通过、npm pack 165 个文件 / 335.3 kB 并捆绑 node_modules/siwc-core，以及独立 DSH_HOME 验证）。实时缓存命中率仍未测量；见“结果与证据”。
 Translate prose and table text. Keep code, commands, paths, keys, and numbers unchanged.
 If source_sha256 no longer matches WIKI.md, put the stale banner at the top until re-translated.
 -->
@@ -131,7 +131,7 @@ instructions       = 只有开头的系统消息（后面的成为原位 develop
 
 - **用途：**构造 `POST /v1/responses` 的请求体，用省略强制执行套餐契约。
 - **位置：**`src/serialize.ts`（`serializeRequest`、`promptCacheKey`、`replayKey`），基于核心线上协议构建器 `siwc-core/core/wire/request`（`buildResponsesRequest`）
-- **输入 / 输出：**输入 `GenerateOptions` + `{ reasoningEffort?、reasoningSummary?、replayKey? }`，输出 `ResponsesRequest`。
+- **输入 / 输出：**输入 `GenerateOptions` + `{ reasoningEffort?, reasoningSummary?, replayKey? }`，输出 `ResponsesRequest`。
 - **关键行为：**
   - 永远 `store: false`、`stream: true`。绝不发送 `max_output_tokens`、`temperature`、`top_p`、`prompt_cache_retention`、`truncation`、`metadata`、`user`。
   - 开头的系统消息成为 `instructions`；后面的成为原位 developer 消息。
@@ -165,29 +165,31 @@ serializeRequest(options, { reasoningEffort: 'high' })
   - 首次加载选择器时拉取；之后加载和切换模型时读本地索引，不刷新令牌也不查询目录。
   - `ultra` 只在模型声明时出现——已在界面上为 GPT-6.1 Terra 验证（见“结果与证据”）。实时 Ultra 推理尚未测试。
 
-### CLI 与 doctor——`src/bin.ts`、`src/doctor.ts`
+### 发现与 CLI——`src/discover.ts`、`src/bin.ts`、`src/doctor.ts`
 
-- **用途：**在模型调用路径之外做登录、状态、模型索引和诊断。按设计不含 token。
-- **位置：**`src/bin.ts`、`src/doctor.ts`
-- **输入 / 输出：**输入命令，输出人类可读文本或 JSON；没有任何命令会打印 token。
+- **用途：**在模型调用路径之外提供插件就绪状态、登录、模型索引和诊断——既通过 CLI 服务于用户，也通过 `siwc_discover` 工具服务于 DSH。按设计不含 token 与邮箱/PII。
+- **位置：**`src/discover.ts`（`discoverSiwc`、`createSiwcDiscoveryTool`、`SIWC_DISCOVERY_TOOL_NAME`）、`src/bin.ts`、`src/doctor.ts`
+- **输入 / 输出：**输入命令或工具参数（`action`、`refresh`、`lang`），输出人类可读文本或结构化 JSON（`plugin`、`auth`、`models`、`capabilities`、`diagnostics`、`summary`）；没有任何命令或工具输出会打印 token。
 - **关键行为：**
-  - `login [--no-browser] [--new]`、`doctor`、`status`、`models`、`logout [--purge]`、`help`。
-  - `doctor` 打印不含 token 的 JSON：已加载的构建、账户文件、注册、锁、端口——每次安装后首先要检查的东西。
+  - `login [--no-browser] [--new]`、`doctor`、`discover [--refresh] [--json]`、`status`、`models`、`logout [--purge]`、`help`。
+  - `siwc_discover` 在 `src/index.ts` 中通过 `ctx.inject(['tools'], ...)` 可选注册（保持 `inject = ['llm']` 不变，确保缺少 `tools` 时绝不阻塞插件加载）；只要 `refresh !== true`，`isConcurrencySafe` 即返回 `true`。
+  - `src/discover.ts` 不含任何 `@deepseek-ai/*`、`react` 或 `dsh-*` 导入，因此 `tests/architecture.test.ts` 中的 `HOST_ALLOWLIST` 保持不变。
   - 人类可读输出为英文或简体中文（`--lang zh|en`，否则按 `LC_ALL` → `LC_MESSAGES` → `LANG`）；JSON、错误码、模型 slug 和 URL 永远不翻译。
 
 ```bash
 dsh-chatgpt-siwc doctor
+dsh-chatgpt-siwc discover --json
 dsh-chatgpt-siwc status --lang zh
 ```
 
 ### 设置卡片（浏览器一半）——`src/client/`、`locale/`
 
 - **用途：**DSH 网页客户端里的插件卡片：连接状态、套餐权限、登录、重新连接、取消、刷新、断开连接。
-- **位置：**`src/client/`（`card.tsx`、`controller.ts`、`locales.ts`）、`locale/en.json`、`locale/zh.json`、`docs/DETAIL.md`、`docs/DETAIL.zh.md`
+- **位置：**`src/client/`（`card.tsx`、`controller.ts`、`locales.ts`）、`package.json`（`icon`、`dsh`）、`locale/en.json`、`locale/zh.json`、`docs/DETAIL.md`、`docs/DETAIL.zh.md`
 - **输入 / 输出：**输入宿主语言 + `siwcAccount` Typert 远程，输出渲染出的卡片；远程只返回身份和套餐事实，绝不返回 token 材料。
 - **关键行为：**
   - `zh` 和 `en` 词典携带相同的键集合（类型强制）；卡片用当前宿主语言渲染错误。
-  - 登录中途停住时，卡片会说出停在哪一步，并给出机器码；宿主日志里有同一行。
+  - `package.json` 声明了 `icon: "./visual/icon.svg"`、`dsh.manifestVersion: 1`、`dsh.bundle.listedByDefault: true`、`dsh.bundle.patch`、`dsh.client` 和 `exports["./discover"]`，供插件管理器发现。
   - 每个语言的 `meta.detail` 指向一个打包好的 Markdown 文档（英文 `docs/DETAIL.md`、中文 `docs/DETAIL.zh.md`）——DSH 插件详情面板要求这样。
 
 ## 安装
@@ -201,9 +203,11 @@ dsh-chatgpt-siwc status --lang zh
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc              # npm（2.1.0 发布之前为 2.0.2）
 dsh plugin --profile web add ./dsh-chatgpt-siwc-2.1.0.tgz  # 打包好的 tarball（捆绑 siwc-core）
+dsh plugin --profile web why dsh-chatgpt-siwc              # 检查链接状态与解析版本
+dsh web --dump-config                                      # 确认 siwc-dsh-core 路由配置
 ```
 
-安装打包好的 tarball 或 npm 包，不要装源码目录：已发布的 `lib/` 在宿主上不需要构建步骤。`siwc-core` 是私有 workspace 包，**不在** npm 上，所以它通过 `bundleDependencies`（`node_modules/siwc-core`）随 tarball 一起发布；看不到它的安装会在导入时失败。Node 模块路径上别处的旧副本（比如某个祖先 `node_modules` 里的旧软链接）可能会遮住已安装的版本；插件在启动时记录 `dsh-chatgpt-siwc <version> loaded from <path>`，`dsh-chatgpt-siwc doctor` 也会打印同样的信息，所以每次安装后都要检查。
+安装打包好的 tarball 或 npm 包，不要装源码目录：已发布的 `lib/` 在宿主上不需要构建步骤。确保 `PATH` 上可解析到 `pnpm`（若 `dsh plugin` 报 `spawn pnpm ENOENT`，可运行 `corepack enable pnpm`）。`siwc-core` 是私有 workspace 包，**不在** npm 上，所以它通过 `bundleDependencies`（`node_modules/siwc-core`）随 tarball 一起发布；看不到它的安装会在导入时失败。Node 模块路径上别处的旧副本（比如某个祖先 `node_modules` 里的旧软链接）可能会遮住已安装的版本；插件在启动时记录 `dsh-chatgpt-siwc <version> loaded from <path>`，`dsh-chatgpt-siwc doctor` 与 `discover` 也会打印同样的信息，所以每次安装后都要检查。
 
 开发安装：
 
@@ -218,8 +222,9 @@ npm test
 检查是否装好：
 
 ```bash
-dsh-chatgpt-siwc doctor   # 应输出不含 token 的 JSON：已加载的构建、账户文件、注册、锁、端口
-npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/siwc-core
+dsh-chatgpt-siwc doctor          # 应输出不含 token 的 JSON：已加载的构建、账户文件、注册、锁、端口
+dsh-chatgpt-siwc discover --json # 应输出不含 token 的插件、认证、模型、能力与诊断报告
+npm pack --dry-run               # 应包含 node_modules/siwc-core 与 lib/discover.js（不含探针）
 ```
 
 ## 使用
@@ -239,6 +244,7 @@ npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/si
 | 检查是否已登录 | `dsh-chatgpt-siwc status` | 不含 token 的账户公开视图 |
 | 重建模型索引 | `dsh-chatgpt-siwc models` | 打印模型 ID、名称、声明的力度 ID；不打印凭证 |
 | 检查加载的是哪个构建 | `dsh-chatgpt-siwc doctor` | 每次安装后首先检查；同时打印加载路径 |
+| 检查就绪状态与缓存模型 | `dsh-chatgpt-siwc discover` 或工具 `siwc_discover` | 不含 token 与 PII 的摘要/JSON；传入 `--refresh` / `refresh: true` 可刷新 `/v1/models` |
 | 退出登录 | 卡片 → 断开连接，或 `dsh-chatgpt-siwc logout` | 在发现文档的撤销端点撤销，再清除本地令牌；`--purge` 删除账户记录 |
 | 看登录停在哪一步 | 卡片错误行或宿主日志 | 说出步骤 + 机器码（例如 *exchanging the approval for access*） |
 | 改推理力度 | 在 DSH 里选，或在配置里设 `reasoningEffort` | 按所选发送；缓存目录不包含时会被拒绝——绝不悄悄降级 |
@@ -262,10 +268,10 @@ npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/si
 
 | 指标 | 数值 | 环境 | 复现 |
 | --- | --- | --- | --- |
-| 测试 | 591 / 591 通过，33 个文件 | 分支 `release/2.1.0` 上的 2.1.0，Node 24.22.1，2026-12-02 本地运行 | `npm ci && npm test` |
-| 类型检查 | 退出码 0（核心 + 服务端 + 客户端） | 与上面同一轮运行 | `npm run typecheck` |
-| 打包 | 161 个文件，其中 68 个在 `node_modules/siwc-core` 下 | 对 2.1.0 运行 `npm pack`；打包后 311.4 kB，解包后 1.1 MB | `npm pack` |
-| 已安装 tarball 的导入 | 插件入口（43 个导出，`apply` 是函数）、浏览器 bundle 注册一行，且 `siwc-core`、`siwc-core/core/engine/client`、`siwc-core/core/wire/request`、`siwc-core/core/stream/translator`、`siwc-core/errors`、`siwc-core/hasher` 全部可导入 | 把打包好的 2.1.0 tgz 装进一个空目录，2026-12-02 | `npm install <tgz>` 后用 `node` 做导入探测 |
+| 测试 | 604 / 604 通过，34 个文件 | 分支 `release/2.1.0` 上的 2.1.0，Node 24.22.1，2026-12-02 本地运行 | `npm ci && npm test` |
+| 发现与 schema 检查（R4） | `npm run build` 退出码 0；`discover --json` / `--lang zh` 退出码 0；DSH `assertSupportedJsonSchema` 与 `validateJsonSchemaValue` 通过；`tests/discovery.test.ts`（10）、`tests/package-metadata.test.ts`（6）、`tests/plugin.test.ts`（12）、`tests/i18n.test.ts`（123）通过 | Node 24.22.1 上 R4 协调后，2026-12-02 | `npm run typecheck && npm test` |
+| 打包 | 165 个文件（其中 68 个在 `node_modules/siwc-core` 下） | 对 2.1.0 运行 `npm pack`；打包后 `335.3 kB`，解包后 `1.3 MB` | `npm pack` |
+| 已安装 tarball 的导入 | 插件入口（`apply` 是函数；根入口导出 48 个运行时符号，含 5 个发现导出）、`./discover`、浏览器 bundle 注册一行，且 `siwc-core` 子路径全部可导入；独立 `DSH_HOME` 验证通过 | 将打包的 2.1.0 tgz 装入独立 `DSH_HOME` profile 验证，2026-12-02 | `npm install <tgz>` 后用 `node` 做导入探测 |
 | CI | main `02013f2` 上成功，Node 22 + 24 | GitHub Actions，push 事件，2026-11-10T10:10:28Z，运行 `.github/workflows/ci.yml`（checkout → setup-node → `npm ci` → 类型检查 → `npm test` → `npm pack --dry-run`） | [Actions 运行记录](https://github.com/calisweetleaf/dsh-siwc-native/actions) |
 | 提示缓存亲和性，独立基准 | 仅请求体 `prompt_cache_key`：6/6 次缓存为 0.00。加 `session_id` 请求头：6/6 次为 0.91–0.98，两个模型。一旦有了请求头，请求体键就没有可测量的差别 | Kogen Bench 回合 `chatgpt-session-cache-1`，在 ChatGPT 订阅 Responses 路由（`api.openai.com/v1/responses`）上的合成 8 轮对话——与本插件用的路由相同 | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
 | 本插件实时的提示缓存命中率 | **尚未测量** | 2.1.0 树上还没有跑过一次实时对话；在线探针由操作者把关 | 安装 2.1.0 tarball，跑一个会话，按请求读 `cached_tokens` |
@@ -297,6 +303,7 @@ npm pack --dry-run         # 2.1.0 应为 161 个文件，包含 node_modules/si
 ```bash
 dsh-chatgpt-siwc login [--no-browser] [--new]
 dsh-chatgpt-siwc doctor
+dsh-chatgpt-siwc discover [--refresh] [--json]
 dsh-chatgpt-siwc status
 dsh-chatgpt-siwc models
 dsh-chatgpt-siwc logout [--purge]
@@ -307,11 +314,14 @@ dsh-chatgpt-siwc help
 | --- | --- |
 | `login` | 交互式 SIWC 登录；除非 `--new`，否则复用本机的注册；`--no-browser` 改为打印 URL |
 | `doctor` | 不含 token 的 JSON 诊断：已加载的构建 + 路径、账户文件、注册、锁、端口 |
+| `discover` | 不含 token 与 PII 的摘要/JSON（`--json`、`--refresh`、`--store <path>`、`--lang zh|en`） |
 | `status` | 不含 token 的账户公开视图 |
 | `models` | 重建账户索引；打印模型 ID、名称、声明的力度 ID |
 | `logout` | 撤销，再清除本地令牌；`--purge` 删除账户记录 |
 
 返回人类可读文本或 JSON。绝不打印 token。`--lang zh|en` 选择人类可读语言。
+
+同时作为 DSH 工具 `siwc_discover` 暴露（通过 `ctx.inject(['tools'], ...)` 以及 `dsh-chatgpt-siwc/discover` 导出的 `discoverSiwc`、`createSiwcDiscoveryTool`、`SIWC_DISCOVERY_TOOL_NAME`），接受 `{ action?: 'all' | 'status' | 'models', refresh?: boolean, lang?: 'en' | 'zh' }`。
 
 ### `serializeRequest(options, defaults?)`
 
@@ -374,14 +384,14 @@ import { setHasher } from 'siwc-core/hasher'
 | SIWC 登录（动态注册、PKCE、JWKS、刷新） | 可用 | 操作者报告 + `tests/oauth.test.ts`、`tests/login-recovery.test.ts`；实时登录是操作者步骤，绝不是自动化测试 |
 | 模型发现（实时 `/v1/models`，按账户缓存） | 可用 | `src/oauth.ts`（`fetchModels`）；`tests/oauth.test.ts` |
 | 选择器里的按模型力度 | 可用 | 原生选择器为 GPT-6.1 Terra 显示了 Ultra（v0.2.1-rc.3 发布说明） |
-| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：591/591 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返，以及钉住线上字节的 40 个 golden fixture。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
+| 提示缓存（键 + 请求头 + in-history + 重放） | 部分 | 代码已验证：34 个文件共 604/604 测试，包括经过宿主自己的 `AssistantStreamAccumulator` + `BlockAssembler` 的往返，以及钉住线上字节的 40 个 golden fixture。实时命中率未测量；计划令牌接受 `include` + `prompt_cache_key` 未验证 |
 | 可移植核心提取（`siwc-core`） | 可用 | 零宿主和 `node:*` 导入，由 `tests/architecture.test.ts` 强制执行；捆绑进 tarball，并在安装后做了导入验证 |
 | 响应头前准入截止 | 可用 | 从已发布的 2.0.0 移植（2.0.2 曾回退）；`tests/admission-deadline.test.ts`（8 个测试） |
 | 实时 Ultra 推理 | 未测试 | — |
 | 网页 profile 上的账户登录 | 未完成 | 2026-11-10 的最新截图里卡片仍显示 未连接 |
 | 2.1.0 的 npm 发布 | 已就绪，由操作者把关 | 分支 `release/2.1.0` 已在本地通过门禁，未推送；npm latest 仍是 2.0.2。发布、推送和打 tag 是操作者的步骤 |
 | 仓库改名 `swic` → `siwc` | 已完成 | 规范仓库是 `calisweetleaf/dsh-siwc-native`；`package.json` 的 homepage/repository/bugs 和 `tests/package-metadata.test.ts` 都指向它 |
-| 注册表收录（dsh.pub、dsh-plugin.com、dsh.so、awesome 列表） | 计划中 | 截至 2026-11-10 未在任何地方收录；工作区里已有发现包草稿 |
+| 注册表与发现就绪（`dsh` 清单、`siwc_discover`、`discover` CLI） | 本地就绪 | `package.json`（`icon`、`dsh.manifestVersion: 1`、`dsh.bundle.listedByDefault: true`、`exports["./discover"]`）、`src/discover.ts`、`src/bin.ts`；外部注册表收录（dsh.pub 等）仍由操作者把关 |
 | 图片 / 文件输入 | 2.1.0 为纯文本 | 核心已能把解析好的内联图片字节渲染为 `input_image`；宿主映射器仍把附件投影为文本，所以不会发送任何二进制内容。对裸引用、文件、以及工具结果内附件的拒绝不变（`UNSUPPORTED_CONTENT`） |
 | 托管工具 | 不计划 | 在套餐路由上不受支持 |
 
@@ -392,7 +402,6 @@ import { setHasher } from 'siwc-core/hasher'
 - 推理项发送时不带 `id`（见 `CONTEXT.md` rc.5 一节）。
 - 持有 `accounts.json.lock` 的进程被杀死后会留下孤儿锁，阻塞写者，直到手动删除（dsh-atomic-write 策略；`CONTEXT.md` 安全一节）。
 - `npm install` 在开发依赖树里报告 5 个高危告警（2026-12-02）；具体是哪些包尚未核查，它们都不是已发布插件的运行时依赖（`eventsource-parser`、`zod`、捆绑的 `siwc-core`）。
-- `src/index.ts` 里 `streamIdleTimeoutMs` 的文档注释仍写着“默认 120 秒”；实际强制的回退值是 `src/adapter.ts` 里的 `300_000`。注释过时了，行为没有。
 
 下一步：
 
@@ -432,7 +441,7 @@ npm pack --dry-run
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
-| 2.1.0 | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、在线探针，以及不含宿主的 `siwc-core` 提取（捆绑）。从 2.0.0 移植了响应头前准入截止。591/591 测试，33 个文件；161 个文件的 tarball |
+| 2.1.0 | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、在线探针、不含宿主的 `siwc-core` 提取（捆绑）、从 2.0.0 移植的响应头前准入截止，外加 R4 发现元数据（`dsh` 清单、`icon`、`locale/*.json`）、`siwc_discover` 工具与 CLI `discover` |
 | 2.0.2（npm） | 2026-11-11 | 2.0.x 标签上的缓存亲和性与推理修复；回退了 2.0.0 的适配器/locale 新增 |
 | 2.0.1（npm） | 2026-11-10 | 发布到 npm；**不包含** rc.5 引擎线 |
 | 2.0.0（npm） | 2026-11-10 | 发布到 npm；新增响应头前截止和双语提供方消息（两者都在 2.0.2 回退） |
@@ -480,4 +489,4 @@ npm pack --dry-run
 
 ---
 
-<sub>事实于 2026-12-02 对照 `main` 的 `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` 和 `release/2.1.0` 工作树核对（Node 24.22.1）：类型检查退出码 0，591/591 测试、33 个文件，`npm pack` 161 个文件并捆绑 `node_modules/siwc-core`，tarball 已安装并导入。英文原文：[English](WIKI.md)。</sub>
+<sub>事实于 2026-12-02 对照 `main` 的 `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` 和 `release/2.1.0` 工作树核对（Node 24.22.1）：`typecheck` 退出码 0，34 个文件共 604/604 测试通过，`npm pack` 165 个文件（打包后 `335.3 kB`，解包后 `1.3 MB`）并捆绑 `node_modules/siwc-core`，且通过独立 `DSH_HOME` 验证。英文原文：[English](WIKI.md)。</sub>

@@ -9,7 +9,7 @@
 注册，之后使用签发的 OAuth 访问令牌调用**公共 Responses API**
 （`https://api.openai.com/v1`）。
 
-它本质上只是一层 API：一个 LLM 提供方路由、一张设置卡片、一个 CLI，仅此而已。
+它本质上只是一层 API 与发现面：一个 LLM 提供方路由（`siwc-dsh-core`）、一张设置卡片、一个 DSH 发现工具（`siwc_discover`）、一个 CLI，仅此而已。
 
 ## 边界
 
@@ -66,9 +66,11 @@
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc            # 发布到 npm 之后
 dsh plugin --profile web add ./dsh-chatgpt-siwc-<ver>.tgz  # 打包好的 tarball
+dsh plugin --profile web why dsh-chatgpt-siwc            # 检查插件链接与解析来源
+dsh web --dump-config                                    # 确认路由配置
 ```
 
-请安装打包后的 tarball 或 npm 包，而不是源码目录：发布的 `lib/` 无需在主机上构建。Node 模块路径上其他位置的旧副本（例如上级 `node_modules` 中的旧符号链接）可能遮蔽已安装的版本；插件启动时会记录 `dsh-chatgpt-siwc <版本> loaded from <路径>`，`dsh-chatgpt-siwc doctor` 也会输出同样信息，每次安装后请核对。
+请安装打包后的 tarball 或 npm 包，而不是源码目录：发布的 `lib/` 无需在主机上构建。`dsh plugin` 底层会调用 `pnpm`，因此请确保 `PATH` 上可以找到 `pnpm`（若出现 `spawn pnpm ENOENT`，可运行 `corepack enable pnpm` 启用）。Node 模块路径上其他位置的旧副本（例如上级 `node_modules` 中的旧符号链接）可能遮蔽已安装的版本；插件启动时会记录 `dsh-chatgpt-siwc <版本> loaded from <路径>`，`dsh-chatgpt-siwc doctor` 和 `discover` 也会输出同样信息，每次安装后请核对。
 
 bundle 补丁（`cordis.patch.yml`，在 `package.json` 中以 `dsh.bundle.patch` 引用）插入一行：
 
@@ -81,9 +83,9 @@ bundle 补丁（`cordis.patch.yml`，在 `package.json` 中以 `dsh.bundle.patch
         agentNameHint: DSH SIWC
 ```
 
-可选配置项：`apiBaseUrl`（仅限 `https://api.openai.com` 或本地回环主机）、`reasoningEffort`、`storePath`（覆盖账户文件路径）、`streamIdleTimeoutMs`（默认 120000）。各字段均为 volatile：提交的更改无需重启即可生效，重命名 `provider` 会以原子方式重新注册路由。
+可选配置项：`apiBaseUrl`（仅限 `https://api.openai.com` 或本地回环主机）、`reasoningEffort`、`modelOverrides`（按模型覆盖 `contextWindow` / `efforts`）、`storePath`（覆盖账户文件路径）、`streamIdleTimeoutMs`（默认 `300000` ms，即 300 秒）。各字段均为 volatile：提交的更改无需重启即可生效，重命名 `provider` 会以原子方式重新注册路由。
 
-与所有 DSH 卡片一样，插件分为两部分。主机部分（`src/index.ts`）注册 `chatgpt` LLM 路由及其 Models 页目录项（`nativeAuth: oauth`，因此不显示 API key 输入框）、模型发现和 `siwcAccount` Typert remote；它在可选的 `ctx.inject(['settings'])` 子上下文中声明 `settings.configure({ auto: false }, ctx.fiber)`，因为它自带页面。浏览器部分（`src/client`，经 `dsh.client` 从 `./client` 导出提供）仅在 `ctx.configForms` 提供 `dsh-chatgpt-siwc` 命名空间时，把卡片注册到 `plugins.bundle.config` 插槽。插件列表的标题和简介以内联文本保存在 `locale/en.json` 与 `locale/zh.json` 中；每种语言的 `meta.detail` 指向随包发布的 Markdown 文档（英文为 `docs/DETAIL.md`，中文为 `docs/DETAIL.zh.md`）。
+插件包含两部分，并附带发现元数据。主机部分（`src/index.ts`）注册 `siwc-dsh-core` LLM 路由（可通过 `provider` 配置）及其 Models 页目录项（`nativeAuth: oauth`，因此不显示 API key 输入框）、模型发现、`siwcAccount` Typert remote，并在宿主挂载了可选的 `tools` 服务时（`ctx.inject(['tools'], ...)`）注册只读的 `siwc_discover` 工具；同时在可选的 `ctx.inject(['settings'])` 子上下文中声明 `settings.configure({ auto: false }, ctx.fiber)`，因为它自带页面。保持 `inject = ['llm']` 可确保缺少 `tools` 或 `settings` 服务时绝不阻塞插件加载。浏览器部分（`src/client`，经 `dsh.client` 从 `./client` 导出提供）仅在 `ctx.configForms` 提供 `dsh-chatgpt-siwc` 命名空间时，把卡片注册到 `plugins.bundle.config` 插槽。发现元数据位于 `package.json`（`icon: "./visual/icon.svg"`、`dsh.manifestVersion: 1`、`dsh.bundle.listedByDefault: true`、`dsh.bundle.patch`、`dsh.client`、`exports["./discover"]`、`engines.dsh`）以及 `locale/en.json` / `locale/zh.json`；每种语言的 `meta.detail` 指向随包发布的 Markdown 文档（英文为 `docs/DETAIL.md`，中文为 `docs/DETAIL.zh.md`）。
 
 ## 账户面板
 
@@ -98,6 +100,7 @@ bundle 补丁（`cordis.patch.yml`，在 `package.json` 中以 `dsh.bundle.patch
 ```bash
 dsh-chatgpt-siwc login [--no-browser] [--new]   # 默认复用本机已有注册，--new 才新注册
 dsh-chatgpt-siwc doctor          # 不含令牌的 JSON：已加载版本、账户文件、注册、锁、端口
+dsh-chatgpt-siwc discover [--refresh] [--json]  # 不含令牌的摘要/JSON：插件、就绪状态与模型
 dsh-chatgpt-siwc status          # 账户的公开视图，不含令牌
 dsh-chatgpt-siwc models          # 重建账户索引；列出模型 ID、名称及推理力度
 dsh-chatgpt-siwc logout [--purge]
@@ -113,6 +116,14 @@ LANG=zh_CN.UTF-8 dsh-chatgpt-siwc login
 ```
 
 JSON 输出、错误码、模型 slug 和 URL 始终不翻译，任何命令都不会打印令牌。
+
+## 发现（`siwc_discover` 与 CLI）
+
+当 DSH 挂载了 `tools` 服务时，插件会注册 `siwc_discover` 工具（`src/discover.ts`，同时经 `dsh-chatgpt-siwc` 与 `dsh-chatgpt-siwc/discover` 以编程方式导出 `discoverSiwc` 和 `createSiwcDiscoveryTool`）：
+
+- **参数：**`action`（`"all" | "status" | "models"`，默认 `"all"`）、`refresh`（`boolean`，默认 `false`），以及 `lang`（`"en" | "zh"`，默认 `"en"`）。
+- **默认只读：** 读取本地插件身份、不含令牌与 PII 的认证就绪状态、缓存的模型目录、协议能力以及回调端口诊断信息。仅当 `refresh: true`（且已登录并授予套餐用量）时才会请求 `GET /v1/models` 并更新本地缓存，因此只要 `refresh !== true`，`isConcurrencySafe` 均返回 `true`。
+- **CLI 等价命令：**`dsh-chatgpt-siwc discover [--refresh] [--json] [--store <path>] [--lang zh|en]`。
 
 ## 模型索引与推理
 
@@ -140,8 +151,9 @@ JSON 输出、错误码、模型 slug 和 URL 始终不翻译，任何命令都�
 本仓库是一个包含两个包的 npm workspace：
 
 - **`dsh-chatgpt-siwc`**（包根目录）——DeepSeek Harness 集成外壳：Cordis 插件
-  入口、`chatgpt` LLM 适配器、设置卡片与浏览器 bundle、OAuth/账户存储以及 CLI。
-  只有这个包会导入 DSH 主机 SDK（`@deepseek-ai/*`）。
+  入口、`siwc-dsh-core` LLM 适配器、设置卡片与浏览器 bundle、与宿主无关的
+  `src/discover.ts` 发现模块、OAuth/账户存储以及 CLI。只有具名的宿主集成文件
+  才会导入 DSH 主机 SDK（`@deepseek-ai/*`）。
 - **`siwc-core`**（`packages/siwc-core`）——可移植引擎：语义请求 IR、稳定的
   流事件模型与 Responses SSE 转换器、思考平滑器、错误/i18n 闭包、账户/存储/oauth
   类型契约、与主机无关的引擎客户端和账户会话，以及 Responses 线上协议构建器。
@@ -177,3 +189,8 @@ SSE 流转换（文本、推理、工具调用、回填、流中途失败、中�
 插件注册及由设置驱动的重新注册、设置卡片的暂存表单，以及所有词典（卡片、错误、
 登录页面、CLI）的中英文一致性，和基于 `Accept-Language`、`--lang` 与 POSIX
 locale 变量的语言选择。没有任何测试使用真实端点或账户；测试中的每个控制面请求都经过注入的伪造实现。
+
+## 已知限制与无关联声明
+
+- **尚未在线上验证的路径：** 本构建针对 `api.openai.com/v1/responses` 的实时提示缓存命中率尚未测量，实时 Ultra 推理尚未测试，图片和文件在线上协议仍仅支持纯文本（`UNSUPPORTED_CONTENT`）。
+- **无关联声明：** 与 OpenAI 或 DeepSeek 无隶属或背书关系。“ChatGPT”是 OpenAI 的商标；包名仅作描述性引用。

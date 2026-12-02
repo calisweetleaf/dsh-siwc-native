@@ -77,6 +77,25 @@ patch tree and the working copy reported `Only in .../a: .git` because the verif
 step had created a git repo there to run `git apply`. `--exclude=.git` was required before
 `BYTE_EQUAL_OK` could be printed honestly.
 
+## 2026-12-02: R4 discovery surface & workspace reconciliation
+
+**Optional `ctx.inject(['tools'], ...)` keeps `inject = ['llm']` minimal and `HOST_ALLOWLIST` untouched.**
+Putting `discoverSiwc` and `createSiwcDiscoveryTool` in a host-free `src/discover.ts` (zero
+`@deepseek-ai/*`, `react`, or `dsh-*` imports) lets `src/index.ts` register `siwc_discover`
+structurally when DSH's `tools` service is mounted without blocking startup when `tools` is absent
+and without growing the host-import allowlist in `tests/architecture.test.ts`.
+
+**DSH's JSON Schema subset forbids open objects and type arrays.** `assertSupportedJsonSchema`
+rejects missing `additionalProperties: false` on object nodes and rejects `["string", "null"]`
+type arrays. Nullable fields in `SIWC_DISCOVERY_OUTPUT_SCHEMA` must use
+`{ oneOf: [{ type: 'string' | 'number' }, { type: 'null' }] }`, and `execute` must emit `null`
+rather than `undefined` so `validateJsonSchemaValue` passes cleanly.
+
+**`package.json` `dsh` manifest fields mirror the host `DshManifest` contract.**
+`icon: "./visual/icon.svg"`, `dsh.manifestVersion: 1`, `dsh.bundle.listedByDefault: true`,
+`dsh.bundle.patch`, `dsh.client`, and `exports["./discover"]` pair with `locale/{en,zh}.json`
+for plugin listing and detail panels (`docs/DETAIL.md`, `docs/DETAIL.zh.md`).
+
 ---
 
 # 2026-10-22: Client-half contract rebuilt against the real harness

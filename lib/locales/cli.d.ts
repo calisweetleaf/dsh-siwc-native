@@ -16,14 +16,24 @@ export declare const cliEn: {
     readonly signedOutRevoked: "signed out; the session was revoked at OpenAI.";
     readonly signedOutRevokedEmail: "signed out ({email}); the session was revoked at OpenAI.";
     readonly signedOutLocal: "signed out locally; the revocation at OpenAI could not be confirmed — you can disconnect the app in ChatGPT settings.";
-    readonly usage: "usage: dsh-chatgpt-siwc <login|status|models|logout|doctor> [options]";
+    readonly usage: "usage: dsh-chatgpt-siwc <login|status|models|logout|doctor|discover> [options]";
     readonly usageLogin: "  login   [--name <agent name>] [--client-id <oaiapp_…>] [--new] [--no-browser] [--store <path>]";
     readonly usageDoctor: "  doctor  [--store <path>]   token-free JSON: loaded package, store path, registrations, lock, callback port";
+    readonly usageDiscover: "  discover [--refresh] [--json] [--store <path>]  token-free summary/JSON: plugin, readiness, and models";
     readonly usageStatus: "  status  [--store <path>]";
     readonly usageModels: "  models  [--store <path>]";
     readonly usageLogout: "  logout  [--purge] [--store <path>]";
     readonly usageLang: "  --lang <zh|en>  output language (default: from LC_ALL / LC_MESSAGES / LANG)";
     readonly badLang: "--lang expects zh or en, got \"{value}\"";
+    readonly discoverPlugin: "plugin: {name}@{version} (provider: {provider})";
+    readonly discoverAuth: "auth: signedIn={signedIn}, planGranted={planGranted}, accounts={count}";
+    readonly discoverModels: "models: {count} (source: {source})";
+    readonly discoverStore: "store: {path}";
+    readonly discoverCallback: "callback port {port}: {state}";
+    readonly discoverPortFree: "free";
+    readonly discoverPortBusy: "busy";
+    readonly discoverYes: "yes";
+    readonly discoverNo: "no";
 };
 /** Every key the CLI's own dictionary carries. */
 export type CliMessageKey = keyof typeof cliEn;

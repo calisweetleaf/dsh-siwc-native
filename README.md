@@ -10,8 +10,8 @@ Plus/Pro plan** through the official **Sign in with ChatGPT (SIWC)**
 open-source flow: dynamic OAuth registration, then the **public Responses
 API** (`https://api.openai.com/v1`) with the issued OAuth access token.
 
-Effectively only an API surface: one LLM provider route, one settings
-card, one CLI. Nothing else.
+Effectively only an API and discovery surface: one LLM provider route (`siwc-dsh-core`), one settings
+card, one DSH discovery tool (`siwc_discover`), and one CLI. Nothing else.
 
 ## Boundaries
 
@@ -78,9 +78,11 @@ This is an ordinary DeepSeek Harness bundle plugin (host `>=0.2.2-rc.1 <0.3.0`).
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc            # npm, once published
 dsh plugin --profile web add ./dsh-chatgpt-siwc-<ver>.tgz  # a packed tarball
+dsh plugin --profile web why dsh-chatgpt-siwc            # inspect linkage & resolution
+dsh web --dump-config                                    # confirm route config
 ```
 
-Install the packed tarball or the npm package, not a source directory: the published `lib/` needs no build step on the host. A stale copy of this package elsewhere on Node's module path (for example an old symlink in an ancestor `node_modules`) can shadow the installed one; the plugin logs `dsh-chatgpt-siwc <version> loaded from <path>` at startup, and `dsh-chatgpt-siwc doctor` prints the same, so check it after every install.
+Install the packed tarball or the npm package, not a source directory: the published `lib/` needs no build step on the host. `dsh plugin` invokes `pnpm` under the hood, so ensure `pnpm` is available on `PATH` (for example via `corepack enable pnpm` if `spawn pnpm ENOENT` occurs). A stale copy of this package elsewhere on Node's module path (for example an old symlink in an ancestor `node_modules`) can shadow the installed one; the plugin logs `dsh-chatgpt-siwc <version> loaded from <path>` at startup, and `dsh-chatgpt-siwc doctor` / `discover` print the same, so check it after every install.
 
 The bundle patch (`cordis.patch.yml`, referenced from `package.json` as `dsh.bundle.patch`) inserts one row:
 
@@ -93,9 +95,9 @@ The bundle patch (`cordis.patch.yml`, referenced from `package.json` as `dsh.bun
         agentNameHint: DSH SIWC
 ```
 
-Optional config keys: `apiBaseUrl` (only `https://api.openai.com` or a loopback host), `reasoningEffort`, `storePath` (accounts file override), `streamIdleTimeoutMs` (default 120000). Fields are volatile: a committed change applies without a restart, and renaming `provider` re-registers the route atomically.
+Optional config keys: `apiBaseUrl` (only `https://api.openai.com` or a loopback host), `reasoningEffort`, `modelOverrides` (per-model `contextWindow` / `efforts`), `storePath` (accounts file override), `streamIdleTimeoutMs` (default `300000` ms, i.e. 300 seconds). Fields are volatile: a committed change applies without a restart, and renaming `provider` re-registers the route atomically.
 
-The plugin has two halves, like every DSH card. The host half (`src/index.ts`) registers the `chatgpt` LLM route and its Models-page directory entry (`nativeAuth: oauth`, so no API-key field), model discovery, and the `siwcAccount` Typert remote; inside an optional `ctx.inject(['settings'])` child it declares `settings.configure({ auto: false }, ctx.fiber)`, because it ships its own page. The browser half (`src/client`, served from the `./client` export via `dsh.client`) registers its card into the `plugins.bundle.config` slot only while `ctx.configForms` serves the `dsh-chatgpt-siwc` namespace. Plugin-list title and description are inline in `locale/en.json` and `locale/zh.json`; each locale’s `meta.detail` points to a packaged Markdown document (`docs/DETAIL.md` for English, `docs/DETAIL.zh.md` for Chinese).
+The plugin has two halves, plus discovery metadata. The host half (`src/index.ts`) registers the `siwc-dsh-core` LLM route (configured via `provider`) and its Models-page directory entry (`nativeAuth: oauth`, so no API-key field), model discovery, the `siwcAccount` Typert remote, and — when DSH's optional `tools` service is mounted (`ctx.inject(['tools'], ...)`) — the read-only `siwc_discover` tool; inside an optional `ctx.inject(['settings'])` child it declares `settings.configure({ auto: false }, ctx.fiber)`, because it ships its own page. Keeping `inject = ['llm']` ensures missing `tools` or `settings` services never block plugin load. The browser half (`src/client`, served from the `./client` export via `dsh.client`) registers its card into the `plugins.bundle.config` slot only while `ctx.configForms` serves the `dsh-chatgpt-siwc` namespace. Discovery metadata lives in `package.json` (`icon: "./visual/icon.svg"`, `dsh.manifestVersion: 1`, `dsh.bundle.listedByDefault: true`, `dsh.bundle.patch`, `dsh.client`, `exports["./discover"]`, `engines.dsh`) and `locale/en.json` / `locale/zh.json`; each locale's `meta.detail` points to a packaged Markdown document (`docs/DETAIL.md` for English, `docs/DETAIL.zh.md` for Chinese).
 
 ## Account panel
 
@@ -111,6 +113,7 @@ with the bundled CLI (or the settings card):
 ```bash
 dsh-chatgpt-siwc login [--no-browser] [--new]   # reuses this host's registration unless --new
 dsh-chatgpt-siwc doctor          # token-free JSON: loaded build, accounts file, registrations, lock, port
+dsh-chatgpt-siwc discover [--refresh] [--json]  # token-free summary/JSON: plugin, readiness, and models
 dsh-chatgpt-siwc status          # token-free public view of the account
 dsh-chatgpt-siwc models          # rebuild the account's index; print model IDs, names, and efforts
 dsh-chatgpt-siwc logout [--purge]
@@ -128,6 +131,14 @@ LANG=zh_CN.UTF-8 dsh-chatgpt-siwc login
 
 JSON output, error codes, model slugs and URLs are never translated, and
 no command prints a token.
+
+## Discovery (`siwc_discover` & CLI)
+
+When DSH mounts its `tools` service, the plugin registers the `siwc_discover` tool (`src/discover.ts`, also exported programmatically from `dsh-chatgpt-siwc` and `dsh-chatgpt-siwc/discover` as `discoverSiwc` and `createSiwcDiscoveryTool`):
+
+- **Parameters:** `action` (`"all" | "status" | "models"`, default `"all"`), `refresh` (`boolean`, default `false`), and `lang` (`"en" | "zh"`, default `"en"`).
+- **Read-only by default:** Reads local plugin identity, token-free/PII-free auth readiness, cached model catalog, protocol capabilities, and callback-port diagnostics. Only `refresh: true` (when signed in with plan grant) calls `GET /v1/models` and updates the local cache, so `isConcurrencySafe` is `true` whenever `refresh !== true`.
+- **CLI equivalent:** `dsh-chatgpt-siwc discover [--refresh] [--json] [--store <path>] [--lang zh|en]`.
 
 ## Model index and reasoning
 
@@ -156,9 +167,10 @@ The core wire builder (`siwc-core`) enforces the plan-usage contract by omission
 The repository is an npm workspace with two packages:
 
 - **`dsh-chatgpt-siwc`** (the package root) — the DeepSeek Harness integration
-  shell: the Cordis plugin entry, the `chatgpt` LLM adapter, the settings card
-  and browser bundle, the OAuth/account store, and the CLI. This is the only
-  package that imports the DSH host SDK (`@deepseek-ai/*`).
+  shell: the Cordis plugin entry, the `siwc-dsh-core` LLM adapter, the settings
+  card and browser bundle, the host-free `src/discover.ts` discovery module, the
+  OAuth/account store, and the CLI. Only the named host integration files import
+  the DSH host SDK (`@deepseek-ai/*`).
 - **`siwc-core`** (`packages/siwc-core`) — the portable engine: the semantic
   request IR, the stable stream-event model and Responses SSE translator, the
   thinking smoother, the error/i18n closure, the account/store/oauth type
@@ -206,3 +218,8 @@ CLI) with locale selection from `Accept-Language`, `--lang` and POSIX
 locale variables. No
 test uses a real endpoint or account; every control-plane fetch in tests
 goes through an injected fake.
+
+## Known limits & affiliation
+
+- **Unverified live paths:** Live prompt-cache hit rate against `api.openai.com/v1/responses` has not been measured on this build, live Ultra inference has not been tested, and image/file wire input remains text-only (`UNSUPPORTED_CONTENT`).
+- **Not affiliated:** Not affiliated with or endorsed by OpenAI or DeepSeek. "ChatGPT" is a mark of OpenAI; the package name carries it descriptively.

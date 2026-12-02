@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 
@@ -63,4 +64,58 @@ it('publishes only the plugin: the bundled core is marked private', async () => 
   expect(core.name).toBe('siwc-core')
   expect(core.version).toBe('0.0.0')
   expect(core.private).toBe(true)
+})
+
+it('declares official DSH plugin discovery metadata, exports, keywords, and icon', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
+    icon?: string
+    keywords?: string[]
+    exports?: Record<string, unknown>
+    dsh?: {
+      manifestVersion?: number
+      bundle?: { patch?: string; listedByDefault?: boolean }
+    }
+  }
+
+  expect(manifest.icon).toBe('./visual/icon.svg')
+  expect(existsSync(new URL('../visual/icon.svg', import.meta.url))).toBe(true)
+  expect(manifest.dsh?.manifestVersion).toBe(1)
+  expect(manifest.dsh?.bundle?.listedByDefault).toBe(true)
+  expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
+  expect(manifest.exports?.['./discover']).toEqual({
+    types: './lib/discover.d.ts',
+    import: './lib/discover.js',
+  })
+  expect(manifest.keywords).toEqual(expect.arrayContaining([
+    'dsh-plugin',
+    'deepseek-harness',
+    'dsh',
+    'provider',
+  ]))
+})
+
+it('ships complete bilingual plugin discovery metadata in locale/{en,zh}.json', async () => {
+  const enLocale = JSON.parse(await readFile(new URL('../locale/en.json', import.meta.url), 'utf8')) as {
+    meta?: { title?: string; description?: string; detail?: string }
+  }
+  const zhLocale = JSON.parse(await readFile(new URL('../locale/zh.json', import.meta.url), 'utf8')) as {
+    meta?: { title?: string; description?: string; detail?: string }
+  }
+
+  expect(typeof enLocale.meta?.title).toBe('string')
+  expect(enLocale.meta!.title!.trim().length).toBeGreaterThan(0)
+  expect(typeof enLocale.meta?.description).toBe('string')
+  expect(enLocale.meta!.description!.trim().length).toBeGreaterThan(0)
+  expect(enLocale.meta?.detail).toBe('docs/DETAIL.md')
+
+  expect(typeof zhLocale.meta?.title).toBe('string')
+  expect(zhLocale.meta!.title!.trim().length).toBeGreaterThan(0)
+  expect(/[一-鿿]/u.test(zhLocale.meta!.title!)).toBe(true)
+  expect(typeof zhLocale.meta?.description).toBe('string')
+  expect(zhLocale.meta!.description!.trim().length).toBeGreaterThan(0)
+  expect(/[一-鿿]/u.test(zhLocale.meta!.description!)).toBe(true)
+  expect(zhLocale.meta?.detail).toBe('docs/DETAIL.zh.md')
+
+  expect(enLocale.meta?.title).not.toBe(zhLocale.meta?.title)
+  expect(enLocale.meta?.description).not.toBe(zhLocale.meta?.description)
 })

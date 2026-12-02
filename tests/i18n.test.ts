@@ -296,7 +296,7 @@ describe('CLI language', () => {
     const url = 'https://auth.openai.com/oauth/authorize?client_id=dynamic_agent_client&state=s'
     expect(localizeReporterLine(url, 'zh')).toBe(url)
     expect(localizeReporterLine('Signed in.', 'en')).toBe('Signed in.')
-    expect(usageLines('zh')[0]).toBe('用法：dsh-chatgpt-siwc <login|status|models|logout|doctor> [选项]')
+    expect(usageLines('zh')[0]).toBe('用法：dsh-chatgpt-siwc <login|status|models|logout|doctor|discover> [选项]')
   })
 })
 

@@ -5,6 +5,7 @@
  *
  *   dsh-chatgpt-siwc login [--name "DSH SIWC"] [--new]
  *   dsh-chatgpt-siwc doctor
+ *   dsh-chatgpt-siwc discover [--refresh] [--json]
  *   dsh-chatgpt-siwc status
  *   dsh-chatgpt-siwc models
  *   dsh-chatgpt-siwc logout [--purge]
@@ -29,6 +30,7 @@ import { ensureAccessToken, fetchModels, login, logout, modelCatalogEndpoint } f
 import type { LoginReporter } from './oauth.ts'
 import { AccountsStore, isSignedIn, planGranted, publicView } from './store.ts'
 import { doctorReport } from './doctor.ts'
+import { discoverSiwc } from './discover.ts'
 
 const language = resolveCliLanguage(process.argv.slice(2), process.env)
 const locale: Locale = language.locale
@@ -108,6 +110,41 @@ async function main(argv: string[]): Promise<void> {
     }
     case 'doctor': {
       console.log(JSON.stringify(await doctorReport(store), null, 2))
+      break
+    }
+    case 'discover': {
+      const report = await discoverSiwc({
+        store,
+        refresh: rest.includes('--refresh'),
+        lang: locale,
+      })
+      if (rest.includes('--json')) {
+        console.log(JSON.stringify(report, null, 2))
+        break
+      }
+      console.log(report.summary[locale])
+      console.log(cliText('discoverPlugin', locale, {
+        name: report.plugin.name,
+        version: report.plugin.version,
+        provider: report.plugin.provider,
+      }))
+      console.log(cliText('discoverAuth', locale, {
+        signedIn: cliText(report.auth.signedIn ? 'discoverYes' : 'discoverNo', locale),
+        planGranted: cliText(report.auth.planGranted ? 'discoverYes' : 'discoverNo', locale),
+        count: report.auth.accountsCount,
+      }))
+      console.log(cliText('discoverModels', locale, {
+        count: report.models.count,
+        source: report.models.source,
+      }))
+      for (const model of report.models.items) {
+        console.log(`  ${model.slug}\t${model.displayName}\t${model.efforts.join(',') || '-'}`)
+      }
+      console.log(cliText('discoverStore', locale, { path: report.auth.storePath }))
+      console.log(cliText('discoverCallback', locale, {
+        port: report.diagnostics.preferredCallbackPort,
+        state: cliText(report.diagnostics.preferredCallbackPortFree ? 'discoverPortFree' : 'discoverPortBusy', locale),
+      }))
       break
     }
     case 'help':

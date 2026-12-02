@@ -100,12 +100,33 @@
 - **设置卡片与账户面板**用当前语言渲染可识别的尝试失败并提供重试，卸载前会
   等待待处理的登录启动取消（`src/client/`；`tests/card-form.test.ts`、
   `tests/account-panel.test.ts`、`tests/release-boundaries.test.ts`）。
-- **双语 CLI 与 doctor 输出**——`--lang zh|en`，否则按
+- **双语 CLI、doctor 与 discover 输出**——`--lang zh|en`，否则按
   `LC_ALL` → `LC_MESSAGES` → `LANG`（`src/i18n.ts` 迁移到
-  `packages/siwc-core/src/i18n.ts`；`tests/i18n.test.ts`，123 个测试）。
+  `packages/siwc-core/src/i18n.ts`，CLI 文案位于 `src/locales/cli.ts`；
+  `tests/i18n.test.ts`）。
 - **附件投影是宿主策略。**图片和文件块由宿主映射器投影为文本，对路由无法
   携带的内容的拒绝保持显式（`src/serialize.ts`；
   `tests/unsupported-content.test.ts`）。
+
+### 发现与插件就绪
+
+- **包与 DSH 发现元数据**（`package.json`、`locale/en.json`、
+  `locale/zh.json`、`visual/icon.svg`）：新增 `icon: "./visual/icon.svg"`、
+  `exports["./discover"]`、`dsh.manifestVersion: 1`、
+  `dsh.bundle.listedByDefault: true`、`dsh.bundle.patch`、`dsh.client`，
+  以及指向 `docs/DETAIL.md` / `docs/DETAIL.zh.md` 的双语插件描述。
+- **`siwc_discover` DSH 工具**（`src/discover.ts`，在 `src/index.ts` 中通过
+  `ctx.inject(['tools'], ...)` 可选注册，同时保持 `inject = ['llm']` 不变）：
+  与宿主无关、不含令牌、不含 PII 的插件身份、认证/套餐就绪状态、缓存或实时模型、
+  线上协议能力与回调诊断检查（`action`、`refresh`、`lang`；只要
+  `refresh !== true` 即并发安全），经 `dsh-chatgpt-siwc` 与
+  `dsh-chatgpt-siwc/discover` 导出（`discoverSiwc`、`createSiwcDiscoveryTool`、
+  `SIWC_DISCOVERY_TOOL_NAME`、`SIWC_DISCOVERY_PARAMETERS_SCHEMA`、
+  `SIWC_DISCOVERY_OUTPUT_SCHEMA`）。
+- **CLI `discover` 命令**（`src/bin.ts`、`src/locales/cli.ts`）：
+  `dsh-chatgpt-siwc discover [--refresh] [--json] [--store <path>] [--lang zh|en]`。
+- **协调 `src/index.ts` 中过时注释**：路由注释更新为 `siwc-dsh-core`，
+  `streamIdleTimeoutMs` 文档注释更新为 `300000 ms (300 seconds)`（`src/index.ts`）。
 
 ### 在线探针
 
@@ -178,9 +199,10 @@
 | --- | --- |
 | `npm ci` | 退出码 0 |
 | `npm run typecheck` | 退出码 0（核心 + 服务端 + 客户端） |
-| `npm test` | 591 / 591 通过，33 个文件 |
-| `npm pack` | 161 个文件，68 个在 `node_modules/siwc-core` 下；无探针 |
-| 已安装 tarball 的导入 | 插件入口、浏览器 bundle 和六个 `siwc-core` 子路径全部可导入 |
+| `npm test` | 604 / 604 通过，34 个文件 |
+| 发现与 schema 检查（R4） | `npm run build` 退出码 0；`dsh-chatgpt-siwc discover --json` / `--lang zh` 退出码 0；DSH `assertSupportedJsonSchema` 与 `validateJsonSchemaValue` 通过；`tests/discovery.test.ts`（10 个测试）+ `tests/package-metadata.test.ts`（6 个测试）+ `tests/plugin.test.ts`（12 个测试）+ `tests/i18n.test.ts`（123 个测试）通过 |
+| `npm pack` | 165 个文件（68 个在 `node_modules/siwc-core` 下，无探针）；打包后 `335.3 kB`，解包后 `1.3 MB` |
+| 已安装 tarball 的导入 | 插件入口、浏览器 bundle、`dsh-chatgpt-siwc/discover` 和六个 `siwc-core` 子路径全部可导入；独立 `DSH_HOME` 验证通过 |
 | `npm publish --dry-run` | 退出码 0 |
 
 ### 已知限制与待办
@@ -189,12 +211,11 @@
   宿主映射器尚未填充它们。
 - **实时缓存探针尚未运行。**本插件的提示缓存命中率未测量；独立的 Kogen 基准
   证据引自 `docs/WIKI.md`，不是对本构建的测量。
+- **实时 Ultra 推理尚未测试。**
 - **包名仍带有 ChatGPT 标记**（`dsh-chatgpt-siwc`）。改名是一个单独的、由
   操作者把关的决定；此处不变。
 - `store: false` 意味着每次请求都重新发送完整历史；缓存是让这件事负担得起的
   东西。
-- `src/index.ts` 里 `streamIdleTimeoutMs` 的文档注释仍写着“默认 120 秒”；
-  实际强制的回退值是 `src/adapter.ts` 里的 `300_000`。注释过时了，行为没有。
 
 ## 2.0.2 — 2026-11-11
 

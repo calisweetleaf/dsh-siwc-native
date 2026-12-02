@@ -118,13 +118,37 @@ Grouped by the phase the work landed in. Every claim carries a pointer.
   the current locale with a retry, and wait for a pending sign-in start to
   cancel before unmounting (`src/client/`; `tests/card-form.test.ts`,
   `tests/account-panel.test.ts`, `tests/release-boundaries.test.ts`).
-- **Bilingual CLI and doctor output** — `--lang zh|en`, else
+- **Bilingual CLI, doctor, and discover output** — `--lang zh|en`, else
   `LC_ALL` → `LC_MESSAGES` → `LANG` (`src/i18n.ts` relocated to
-  `packages/siwc-core/src/i18n.ts`; `tests/i18n.test.ts`, 123 tests).
+  `packages/siwc-core/src/i18n.ts`, CLI copy in `src/locales/cli.ts`;
+  `tests/i18n.test.ts`).
 - **Attachment projection is host policy.** Image and file blocks are
   projected to text by the host mapper, and the refusal for anything the route
   cannot carry stays explicit (`src/serialize.ts`;
   `tests/unsupported-content.test.ts`).
+
+### Discovery & plugin readiness
+
+- **Package & DSH discovery metadata** (`package.json`, `locale/en.json`,
+  `locale/zh.json`, `visual/icon.svg`): added `icon: "./visual/icon.svg"`,
+  `exports["./discover"]`, `dsh.manifestVersion: 1`,
+  `dsh.bundle.listedByDefault: true`, `dsh.bundle.patch`, `dsh.client`, and
+  bilingual plugin descriptions pointing to `docs/DETAIL.md` /
+  `docs/DETAIL.zh.md`.
+- **`siwc_discover` DSH tool** (`src/discover.ts`, wired optionally in
+  `src/index.ts` via `ctx.inject(['tools'], ...)` while keeping
+  `inject = ['llm']` unchanged): host-free, token-free, and PII-free
+  inspection of plugin identity, auth/plan readiness, cached or live models,
+  wire capabilities, and callback diagnostics (`action`, `refresh`, `lang`;
+  concurrency-safe whenever `refresh !== true`), exported via `dsh-chatgpt-siwc`
+  and `dsh-chatgpt-siwc/discover` (`discoverSiwc`, `createSiwcDiscoveryTool`,
+  `SIWC_DISCOVERY_TOOL_NAME`, `SIWC_DISCOVERY_PARAMETERS_SCHEMA`,
+  `SIWC_DISCOVERY_OUTPUT_SCHEMA`).
+- **CLI `discover` command** (`src/bin.ts`, `src/locales/cli.ts`):
+  `dsh-chatgpt-siwc discover [--refresh] [--json] [--store <path>] [--lang zh|en]`.
+- **Stale `src/index.ts` comments reconciled**: route comments updated to
+  `siwc-dsh-core` and `streamIdleTimeoutMs` doc comments updated to
+  `300000 ms (300 seconds)` (`src/index.ts`).
 
 ### Live probe
 
@@ -208,9 +232,10 @@ Local run on branch `release/2.1.0`, Node 24.22.1, 2026-12-02:
 | --- | --- |
 | `npm ci` | exit 0 |
 | `npm run typecheck` | exit 0 (core + server + client) |
-| `npm test` | 591 / 591 pass, 33 files |
-| `npm pack` | 161 files, 68 under `node_modules/siwc-core`; no probe |
-| Installed-tarball import | plugin entry, browser bundle, and six `siwc-core` subpaths all import |
+| `npm test` | 604 / 604 pass, 34 files |
+| Discovery & schema checks (R4) | `npm run build` exit 0; `dsh-chatgpt-siwc discover --json` / `--lang zh` exit 0; DSH `assertSupportedJsonSchema` & `validateJsonSchemaValue` pass; `tests/discovery.test.ts` (10 tests) + `tests/package-metadata.test.ts` (6 tests) + `tests/plugin.test.ts` (12 tests) + `tests/i18n.test.ts` (123 tests) pass |
+| `npm pack` | 165 files (68 under `node_modules/siwc-core`, no probe); `335.3 kB` packed, `1.3 MB` unpacked |
+| Installed-tarball import | plugin entry, browser bundle, `dsh-chatgpt-siwc/discover`, and six `siwc-core` subpaths all import; standalone `DSH_HOME` qualification passes |
 | `npm publish --dry-run` | exit 0 |
 
 ### Known limits and open items
@@ -220,13 +245,11 @@ Local run on branch `release/2.1.0`, Node 24.22.1, 2026-12-02:
 - **The live cache probe has not been run.** The prompt-cache hit rate of this
   plugin is unmeasured; the independent Kogen bench evidence is cited in
   `docs/WIKI.md` and is not a measurement of this build.
+- **Live Ultra inference has not been tested.**
 - **The package name still carries the ChatGPT mark** (`dsh-chatgpt-siwc`).
   Renaming it is a separate, operator-gated decision; it is unchanged here.
 - `store: false` means the full history is re-sent every request; the cache is
   what makes that affordable.
-- The `streamIdleTimeoutMs` doc comment in `src/index.ts` still says
-  "default 120 seconds"; the enforced fallback is `300_000` in `src/adapter.ts`.
-  The comment is stale, the behaviour is not.
 
 ## 2.0.2 — 2026-11-11
 

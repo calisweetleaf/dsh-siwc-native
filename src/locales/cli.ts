@@ -18,14 +18,24 @@ export const cliEn = {
   signedOutRevoked: 'signed out; the session was revoked at OpenAI.',
   signedOutRevokedEmail: 'signed out ({email}); the session was revoked at OpenAI.',
   signedOutLocal: 'signed out locally; the revocation at OpenAI could not be confirmed — you can disconnect the app in ChatGPT settings.',
-  usage: 'usage: dsh-chatgpt-siwc <login|status|models|logout|doctor> [options]',
+  usage: 'usage: dsh-chatgpt-siwc <login|status|models|logout|doctor|discover> [options]',
   usageLogin: '  login   [--name <agent name>] [--client-id <oaiapp_…>] [--new] [--no-browser] [--store <path>]',
   usageDoctor: '  doctor  [--store <path>]   token-free JSON: loaded package, store path, registrations, lock, callback port',
+  usageDiscover: '  discover [--refresh] [--json] [--store <path>]  token-free summary/JSON: plugin, readiness, and models',
   usageStatus: '  status  [--store <path>]',
   usageModels: '  models  [--store <path>]',
   usageLogout: '  logout  [--purge] [--store <path>]',
   usageLang: '  --lang <zh|en>  output language (default: from LC_ALL / LC_MESSAGES / LANG)',
   badLang: '--lang expects zh or en, got "{value}"',
+  discoverPlugin: 'plugin: {name}@{version} (provider: {provider})',
+  discoverAuth: 'auth: signedIn={signedIn}, planGranted={planGranted}, accounts={count}',
+  discoverModels: 'models: {count} (source: {source})',
+  discoverStore: 'store: {path}',
+  discoverCallback: 'callback port {port}: {state}',
+  discoverPortFree: 'free',
+  discoverPortBusy: 'busy',
+  discoverYes: 'yes',
+  discoverNo: 'no',
 } as const
 
 /** Every key the CLI's own dictionary carries. */
@@ -41,14 +51,24 @@ export const cliZh: Record<CliMessageKey, string> = {
   signedOutRevoked: '已退出登录；会话已在 OpenAI 撤销。',
   signedOutRevokedEmail: '已退出登录（{email}）；会话已在 OpenAI 撤销。',
   signedOutLocal: '已在本地退出登录；无法确认 OpenAI 端的撤销结果——你可以在 ChatGPT 设置中断开此应用的连接。',
-  usage: '用法：dsh-chatgpt-siwc <login|status|models|logout|doctor> [选项]',
+  usage: '用法：dsh-chatgpt-siwc <login|status|models|logout|doctor|discover> [选项]',
   usageLogin: '  login   [--name <应用名称>] [--client-id <oaiapp_…>] [--new] [--no-browser] [--store <路径>]',
   usageDoctor: '  doctor  [--store <路径>]   不含令牌的 JSON：已加载的包、存储路径、注册、锁、回调端口',
+  usageDiscover: '  discover [--refresh] [--json] [--store <路径>]  不含令牌的摘要/JSON：插件、就绪状态与模型',
   usageStatus: '  status  [--store <路径>]',
   usageModels: '  models  [--store <路径>]',
   usageLogout: '  logout  [--purge] [--store <路径>]',
   usageLang: '  --lang <zh|en>  输出语言（默认根据 LC_ALL / LC_MESSAGES / LANG 判断）',
   badLang: '--lang 只接受 zh 或 en，收到的是“{value}”',
+  discoverPlugin: '插件：{name}@{version}（提供方：{provider}）',
+  discoverAuth: '认证：已登录={signedIn}，套餐授权={planGranted}，账户数={count}',
+  discoverModels: '模型：{count} 个（来源：{source}）',
+  discoverStore: '账户文件：{path}',
+  discoverCallback: '回调端口 {port}：{state}',
+  discoverPortFree: '空闲',
+  discoverPortBusy: '占用',
+  discoverYes: '是',
+  discoverNo: '否',
 }
 
 /** Both CLI dictionaries. */
@@ -101,7 +121,7 @@ export function localizeReporterLine(line: string, locale: Locale): string {
 
 /** The full usage text, one line per entry. */
 export function usageLines(locale: Locale): string[] {
-  return (['usage', 'usageLogin', 'usageStatus', 'usageModels', 'usageLogout', 'usageDoctor', 'usageLang'] as const)
+  return (['usage', 'usageLogin', 'usageStatus', 'usageModels', 'usageLogout', 'usageDoctor', 'usageDiscover', 'usageLang'] as const)
     .map(key => cliText(key, locale))
 }
 

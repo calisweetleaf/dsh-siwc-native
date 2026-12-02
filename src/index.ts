@@ -1,6 +1,6 @@
 /**
  * DeepSeek Harness plugin entry (Cordis): registers one LLM provider
- * route — `chatgpt` by default — backed by the official Sign in with
+ * route — `siwc-dsh-core` by default — backed by the official Sign in with
  * ChatGPT flow and the public Responses API.
  *
  * Boundaries this plugin keeps:
@@ -39,6 +39,7 @@ import { SiwcError } from 'siwc-core/errors'
 import { EFFORT_MAP } from './serialize.ts'
 import { AccountsStore } from './store.ts'
 import { loadedIdentity } from './doctor.ts'
+import { createSiwcDiscoveryTool } from './discover.ts'
 
 export const name = 'dsh-chatgpt-siwc'
 
@@ -52,7 +53,7 @@ export const SETTINGS_NS = 'dsh-chatgpt-siwc'
 export const DEFAULT_PROVIDER = 'siwc-dsh-core'
 
 export interface PluginConfig {
-  /** Provider route to register. Default: `chatgpt`. */
+  /** Provider route to register. Default: `siwc-dsh-core`. */
   provider?: string
   /** App name shown at first registration. Use one name consistently. */
   agentNameHint?: string
@@ -64,7 +65,7 @@ export interface PluginConfig {
   modelOverrides?: Record<string, ModelOverride>
   /** Accounts file override; default is the Harness home location. */
   storePath?: string
-  /** Maximum time between incoming provider bytes (default 120 seconds). */
+  /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
   streamIdleTimeoutMs?: number
 }
 
@@ -77,7 +78,7 @@ export interface ResolvedConfig {
   /** Per-model metadata corrections (contextWindow / efforts per model id). */
   modelOverrides?: Record<string, ModelOverride>
   storePath?: string
-  /** Maximum time between incoming provider bytes (default 120 seconds). */
+  /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
   streamIdleTimeoutMs?: number
 }
 
@@ -235,6 +236,22 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
     accountCtx.effect(() => async () => { await controller.dispose() })
   })
 
+  ctx.inject(['tools'], (toolsCtx) => {
+    const toolsService = Reflect.get(toolsCtx as object, 'tools')
+    const register = toolsService !== null && typeof toolsService === 'object'
+      ? Reflect.get(toolsService, 'register')
+      : undefined
+    if (typeof register !== 'function') return
+    const dispose = register.call(toolsService, createSiwcDiscoveryTool({
+      store,
+      provider: () => current().provider,
+      agentNameHint: () => current().agentNameHint,
+      apiBaseUrl: () => current().apiBaseUrl,
+      adapter,
+    }))
+    if (typeof dispose === 'function') toolsCtx.effect(() => dispose)
+  })
+
   // Settings section: while a settings service is mounted, the namespace is
   // served for the web card and every committed change re-judges the
   // registrations above; without one, the composition config stays authoritative.
@@ -328,6 +345,22 @@ export {
 
 export { SiwcAccountController } from './account-controller.ts'
 export { doctorReport, loadedIdentity } from './doctor.ts'
+export {
+  createSiwcDiscoveryTool,
+  discoverSiwc,
+  SIWC_DISCOVERY_OUTPUT_SCHEMA,
+  SIWC_DISCOVERY_PARAMETERS_SCHEMA,
+  SIWC_DISCOVERY_TOOL_NAME,
+} from './discover.ts'
+export type {
+  SiwcCatalogRefresher,
+  SiwcDiscoveryAction,
+  SiwcDiscoveryModelItem,
+  SiwcDiscoveryOptions,
+  SiwcDiscoveryReport,
+  SiwcDiscoveryToolDefinition,
+  SiwcDiscoveryToolDeps,
+} from './discover.ts'
 
 
 export { localizeError, localizeMessage } from 'siwc-core/errors'

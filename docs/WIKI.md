@@ -8,7 +8,7 @@ wiki:
   translations:
     zh-CN: WIKI.zh-CN.md        # each translation stores the sha256 of this file's body in its own header
   publish_as: Home.md           # name inside calisweetleaf/dsh-siwc-native.wiki.git (zh-CN -> Home-zh-CN.md); sync rewrites WIKI*.md links to wiki page names
-  release_note: 2.1.0 facts were verified on the release/2.1.0 working tree — npm ci, typecheck exit 0, 591/591 tests across 33 files, npm pack 161 files with node_modules/siwc-core bundled, and the packed tarball installed into an empty directory and imported. The live cache hit rate is still unmeasured; see Results and evidence.
+  release_note: 2.1.0 facts were verified on the release/2.1.0 working tree (npm ci, typecheck exit 0, 604/604 tests across 34 files, npm pack 165 files / 335.3 kB with node_modules/siwc-core bundled, and isolated DSH_HOME qualification). The live cache hit rate is still unmeasured; see Results and evidence.
 Rules: every number, benchmark, and capability claim carries an evidence pointer
 (file:line, test name, run id, or release asset). No pointer, no claim. Delete any
 section that does not answer a reader question for this repo.
@@ -167,29 +167,31 @@ serializeRequest(options, { reasoningEffort: 'high' })
   - The first picker load fetches; later loads and model switches read the local index without refreshing the token or querying the catalog.
   - `ultra` appears only when a model advertises it — verified in the UI for GPT-6.1 Terra (see Results and evidence). Live Ultra inference has not been tested.
 
-### CLI and doctor — `src/bin.ts`, `src/doctor.ts`
+### Discovery & CLI — `src/discover.ts`, `src/bin.ts`, `src/doctor.ts`
 
-- **Purpose:** Sign-in, status, model index, and diagnostics outside the model-call path. Token-free by design.
-- **Lives in:** `src/bin.ts`, `src/doctor.ts`
-- **Inputs / outputs:** Commands in → human text or JSON out; no command prints a token.
+- **Purpose:** Plugin readiness, sign-in, model index, and diagnostics outside the model-call path — both for humans via CLI and for DSH via the `siwc_discover` tool. Token-free and email/PII-free by design.
+- **Lives in:** `src/discover.ts` (`discoverSiwc`, `createSiwcDiscoveryTool`, `SIWC_DISCOVERY_TOOL_NAME`), `src/bin.ts`, `src/doctor.ts`
+- **Inputs / outputs:** Commands or tool args (`action`, `refresh`, `lang`) in → human text or structured JSON (`plugin`, `auth`, `models`, `capabilities`, `diagnostics`, `summary`) out; no command or tool output prints a token.
 - **Key behaviour:**
-  - `login [--no-browser] [--new]`, `doctor`, `status`, `models`, `logout [--purge]`, `help`.
-  - `doctor` prints token-free JSON: loaded build, accounts file, registrations, lock, port — the first thing to check after any install.
+  - `login [--no-browser] [--new]`, `doctor`, `discover [--refresh] [--json]`, `status`, `models`, `logout [--purge]`, `help`.
+  - `siwc_discover` is registered optionally via `ctx.inject(['tools'], ...)` in `src/index.ts` (keeping `inject = ['llm']` unchanged so `tools` absence never blocks plugin load); `isConcurrencySafe` is `true` whenever `refresh !== true`.
+  - `src/discover.ts` has zero `@deepseek-ai/*`, `react`, or `dsh-*` imports so `HOST_ALLOWLIST` in `tests/architecture.test.ts` stays unchanged.
   - Human output is English or Simplified Chinese (`--lang zh|en`, else `LC_ALL` → `LC_MESSAGES` → `LANG`); JSON, error codes, model slugs and URLs are never translated.
 
 ```bash
 dsh-chatgpt-siwc doctor
+dsh-chatgpt-siwc discover --json
 dsh-chatgpt-siwc status --lang zh
 ```
 
 ### Settings card (browser half) — `src/client/`, `locale/`
 
 - **Purpose:** The plugin's card in the DSH web client: connection state, plan access, sign-in, reconnect, cancel, refresh, disconnect.
-- **Lives in:** `src/client/` (`card.tsx`, `controller.ts`, `locales.ts`), `locale/en.json`, `locale/zh.json`, `docs/DETAIL.md`, `docs/DETAIL.zh.md`
+- **Lives in:** `src/client/` (`card.tsx`, `controller.ts`, `locales.ts`), `package.json` (`icon`, `dsh`), `locale/en.json`, `locale/zh.json`, `docs/DETAIL.md`, `docs/DETAIL.zh.md`
 - **Inputs / outputs:** Host locale + `siwcAccount` Typert remote in → rendered card out; the remote returns identity and plan facts only, never token material.
 - **Key behaviour:**
   - `zh` and `en` dictionaries carry identical key sets (type-enforced); the card renders errors through the active host locale.
-  - If sign-in stops, the card names the step it stopped at with a machine code; the host log carries the same line.
+  - `package.json` declares `icon: "./visual/icon.svg"`, `dsh.manifestVersion: 1`, `dsh.bundle.listedByDefault: true`, `dsh.bundle.patch`, `dsh.client`, and `exports["./discover"]` for plugin-manager discovery.
   - Each locale's `meta.detail` points to a packaged Markdown document (`docs/DETAIL.md` / `docs/DETAIL.zh.md`) — required by the DSH Plugins Details panel.
 
 ## Install
@@ -203,9 +205,11 @@ dsh-chatgpt-siwc status --lang zh
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc              # npm (2.0.2 until 2.1.0 is published)
 dsh plugin --profile web add ./dsh-chatgpt-siwc-2.1.0.tgz  # a packed tarball (bundles siwc-core)
+dsh plugin --profile web why dsh-chatgpt-siwc              # inspect linkage & resolved version
+dsh web --dump-config                                      # confirm siwc-dsh-core route config
 ```
 
-Install the packed tarball or the npm package, not a source directory: the published `lib/` needs no build step on the host. `siwc-core` is a private workspace package and is **not** on npm, so it ships inside the tarball via `bundleDependencies` (`node_modules/siwc-core`); an install that cannot see it would fail at import time. A stale copy of this package elsewhere on Node's module path (for example an old symlink in an ancestor `node_modules`) can shadow the installed one; the plugin logs `dsh-chatgpt-siwc <version> loaded from <path>` at startup, and `dsh-chatgpt-siwc doctor` prints the same, so check it after every install.
+Install the packed tarball or the npm package, not a source directory: the published `lib/` needs no build step on the host. Ensure `pnpm` resolves on `PATH` (for example via `corepack enable pnpm` if `dsh plugin` fails with `spawn pnpm ENOENT`). `siwc-core` is a private workspace package and is **not** on npm, so it ships inside the tarball via `bundleDependencies` (`node_modules/siwc-core`); an install that cannot see it would fail at import time. A stale copy of this package elsewhere on Node's module path (for example an old symlink in an ancestor `node_modules`) can shadow the installed one; the plugin logs `dsh-chatgpt-siwc <version> loaded from <path>` at startup, and `dsh-chatgpt-siwc doctor` / `discover` print the same, so check it after every install.
 
 Development install:
 
@@ -220,8 +224,9 @@ npm test
 Check that it worked:
 
 ```bash
-dsh-chatgpt-siwc doctor   # expected: token-free JSON naming the loaded build, accounts file, registrations, lock, port
-npm pack --dry-run         # expected: 161 files for 2.1.0, including node_modules/siwc-core
+dsh-chatgpt-siwc doctor          # expected: token-free JSON naming the loaded build, accounts file, registrations, lock, port
+dsh-chatgpt-siwc discover --json # expected: token-free plugin, auth, models, capabilities, diagnostics report
+npm pack --dry-run               # expected: includes node_modules/siwc-core and lib/discover.js (no probe)
 ```
 
 ## Use
@@ -241,6 +246,7 @@ npm pack --dry-run         # expected: 161 files for 2.1.0, including node_modul
 | Check whether I am signed in | `dsh-chatgpt-siwc status` | Token-free public view of the account |
 | Rebuild the model index | `dsh-chatgpt-siwc models` | Prints model IDs, names, advertised effort IDs; no credentials |
 | Check which build is loaded | `dsh-chatgpt-siwc doctor` | First check after any install; also prints the load path |
+| Inspect readiness & cached models | `dsh-chatgpt-siwc discover` or tool `siwc_discover` | Token-free & PII-free summary/JSON; pass `--refresh` / `refresh: true` to refresh `/v1/models` |
 | Sign out | Card → disconnect, or `dsh-chatgpt-siwc logout` | Revokes at the discovery revocation endpoint, then clears local tokens; `--purge` removes the account record |
 | See why sign-in stopped | Card error line or host log | Names the step + machine code (for example *exchanging the approval for access*) |
 | Change the reasoning effort | Pick it in DSH, or set `reasoningEffort` in config | Sent as selected; rejected if the cached catalog excludes it — never silently downgraded |
@@ -264,10 +270,10 @@ Measured results only. Anything not yet measured is labelled as such — there i
 
 | Metric | Value | Setup | Reproduce |
 | --- | --- | --- | --- |
-| Tests | 591 / 591 pass, 33 files | 2.1.0 on branch `release/2.1.0`, Node 24.22.1, local run 2026-12-02 | `npm ci && npm test` |
-| Typecheck | exit 0 (core + server + client) | Same run as above | `npm run typecheck` |
-| Pack | 161 files, 68 of them under `node_modules/siwc-core` | `npm pack` on 2.1.0; 311.4 kB packed, 1.1 MB unpacked | `npm pack` |
-| Installed-tarball import | Plugin entry (43 exports, `apply` a function), browser bundle registers one row, and `siwc-core`, `siwc-core/core/engine/client`, `siwc-core/core/wire/request`, `siwc-core/core/stream/translator`, `siwc-core/errors`, `siwc-core/hasher` all import | The packed 2.1.0 tgz installed into an empty directory, 2026-12-02 | `npm install <tgz>` then `node` import probe |
+| Tests | 604 / 604 pass, 34 files | 2.1.0 on branch `release/2.1.0`, Node 24.22.1, local run 2026-12-02 | `npm ci && npm test` |
+| Discovery & schema checks (R4) | `npm run build` exit 0; `discover --json` / `--lang zh` exit 0; DSH `assertSupportedJsonSchema` & `validateJsonSchemaValue` pass; `tests/discovery.test.ts` (10), `tests/package-metadata.test.ts` (6), `tests/plugin.test.ts` (12), `tests/i18n.test.ts` (123) pass | Post-R4 reconciliation on Node 24.22.1, 2026-12-02 | `npm run typecheck && npm test` |
+| Pack | 165 files (68 of them under `node_modules/siwc-core`) | `npm pack` on 2.1.0; `335.3 kB` packed, `1.3 MB` unpacked | `npm pack` |
+| Installed-tarball import | Plugin entry (`apply` a function; root exports 48 runtime symbols incl. 5 discovery exports), `./discover`, browser bundle registers one row, and `siwc-core` subpaths all import; isolated `DSH_HOME` qualification passes | The packed 2.1.0 tgz qualified in an isolated `DSH_HOME` profile, 2026-12-02 | `npm install <tgz>` then `node` import probe |
 | CI | success on main `02013f2`, Node 22 + 24 | GitHub Actions, push event, 2026-11-10T10:10:28Z, run of `.github/workflows/ci.yml` (checkout → setup-node → `npm ci` → typecheck → `npm test` → `npm pack --dry-run`) | [Actions run](https://github.com/calisweetleaf/dsh-siwc-native/actions) |
 | Prompt-cache affinity, independent bench | Body `prompt_cache_key` alone: 0.00 cached in 6/6 runs. With `session_id` header: 0.91–0.98 in 6/6 runs, two models. Body key made no measurable difference once the header was present | Kogen Bench round `chatgpt-session-cache-1`, synthetic 8-turn conversation on the ChatGPT-subscription Responses route (`api.openai.com/v1/responses`) — the same route this plugin uses | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
 | Prompt-cache hit rate, this plugin live | **Not yet measured** | No live turn has run on the 2.1.0 tree; the live probe is operator-gated | Install the 2.1.0 tarball, run one session, read `cached_tokens` per request |
@@ -299,6 +305,7 @@ The patch-row id always equals the npm package name. Install and Cordis configur
 ```bash
 dsh-chatgpt-siwc login [--no-browser] [--new]
 dsh-chatgpt-siwc doctor
+dsh-chatgpt-siwc discover [--refresh] [--json]
 dsh-chatgpt-siwc status
 dsh-chatgpt-siwc models
 dsh-chatgpt-siwc logout [--purge]
@@ -309,11 +316,14 @@ dsh-chatgpt-siwc help
 | --- | --- |
 | `login` | Interactive SIWC sign-in; reuses this host's registration unless `--new`; `--no-browser` prints the URL instead of opening it |
 | `doctor` | Token-free JSON diagnostics: loaded build + path, accounts file, registrations, lock, port |
+| `discover` | Token-free & PII-free summary/JSON (`--json`, `--refresh`, `--store <path>`, `--lang zh|en`) |
 | `status` | Token-free public view of the account |
 | `models` | Rebuilds the account's index; prints model IDs, names, advertised effort IDs |
 | `logout` | Revokes, then clears local tokens; `--purge` removes the account record |
 
 Returns: human text or JSON. Never prints a token. `--lang zh|en` selects the human language.
+
+Also exposed as the DSH tool `siwc_discover` (via `ctx.inject(['tools'], ...)` and `dsh-chatgpt-siwc/discover` exports `discoverSiwc`, `createSiwcDiscoveryTool`, `SIWC_DISCOVERY_TOOL_NAME`) taking `{ action?: 'all' | 'status' | 'models', refresh?: boolean, lang?: 'en' | 'zh' }`.
 
 ### `serializeRequest(options, defaults?)`
 
@@ -376,14 +386,14 @@ import { setHasher } from 'siwc-core/hasher'
 | SIWC sign-in (dynamic registration, PKCE, JWKS, refresh) | Working | Operator report + `tests/oauth.test.ts`, `tests/login-recovery.test.ts`; live sign-in is an operator step, never an automated test |
 | Model discovery (live `/v1/models`, per-account cache) | Working | `src/oauth.ts` (`fetchModels`); `tests/oauth.test.ts` |
 | Per-model efforts in picker | Working | Ultra shown for GPT-6.1 Terra in the native picker (v0.2.1-rc.3 release notes) |
-| Prompt cache (key + header + in-history + replay) | Partial | Code verified: 591/591 tests incl. round-trip through the host's own `AssistantStreamAccumulator` + `BlockAssembler`, and 40 golden fixtures pinning the wire bytes. Live hit rate not measured; plan-token acceptance of `include` + `prompt_cache_key` unverified |
+| Prompt cache (key + header + in-history + replay) | Partial | Code verified: 604/604 tests across 34 files incl. round-trip through the host's own `AssistantStreamAccumulator` + `BlockAssembler`, and 40 golden fixtures pinning the wire bytes. Live hit rate not measured; plan-token acceptance of `include` + `prompt_cache_key` unverified |
 | Portable core extraction (`siwc-core`) | Working | Zero host and `node:*` imports enforced by `tests/architecture.test.ts`; bundled into the tarball and import-verified after install |
 | Pre-header admission deadline | Working | Ported from published 2.0.0 (which 2.0.2 reverted); `tests/admission-deadline.test.ts` (8 tests) |
 | Live Ultra inference | Not tested | — |
 | Account sign-in on the web profile | Not done | Card showed 未连接 (not connected) in the last screenshot, 2026-11-10 |
 | npm publish of 2.1.0 | Prepared, operator-gated | Branch `release/2.1.0` is gated locally and unpushed; npm latest is still 2.0.2. Publishing, pushing, and tagging are the operator's steps |
 | Repo rename `swic` → `siwc` | Done | The canonical repo is `calisweetleaf/dsh-siwc-native`; `package.json` homepage/repository/bugs and `tests/package-metadata.test.ts` all point at it |
-| Registry listings (dsh.pub, dsh-plugin.com, dsh.so, awesome lists) | Planned | Not listed anywhere as of 2026-11-10; discovery package draft exists in the workspace |
+| Registry & discovery readiness (`dsh` manifest, `siwc_discover`, `discover` CLI) | Ready locally | `package.json` (`icon`, `dsh.manifestVersion: 1`, `dsh.bundle.listedByDefault: true`, `exports["./discover"]`), `src/discover.ts`, `src/bin.ts`; external registry listings (dsh.pub, etc.) remain operator-gated |
 | Image / file input | Text-only in 2.1.0 | The core already renders resolved inline image bytes to `input_image`; the host mapper still projects attachments to text, so nothing binary is sent. Refusals for bare references, files, and attachments inside tool results are unchanged (`UNSUPPORTED_CONTENT`) |
 | Hosted tools | Not planned | Unsupported on the plan route |
 
@@ -394,7 +404,6 @@ Known limits:
 - Reasoning items are sent without `id` (see `CONTEXT.md` rc.5 section).
 - A process killed while holding `accounts.json.lock` leaves an orphan lock that blocks writers until removed (dsh-atomic-write policy; `CONTEXT.md` security section).
 - `npm install` reports 5 high-severity advisories in the development dependency tree (2026-12-02); which packages is unchecked, and none of them are runtime dependencies of the published plugin (`eventsource-parser`, `zod`, and the bundled `siwc-core`).
-- The `streamIdleTimeoutMs` doc comment in `src/index.ts` still says "default 120 seconds"; the enforced fallback is `300_000` in `src/adapter.ts`. The comment is stale, the behaviour is not.
 
 Next:
 
@@ -434,7 +443,7 @@ See [CHANGELOG.md](../CHANGELOG.md) for the 2.1.0 entry grouped by phase, and th
 
 | Version | Date | Highlights |
 | --- | --- | --- |
-| 2.1.0 | 2026-12-02 | The rc.5 engine line ported onto main: reliability, auth hardening, catalog freshness, UX, the live probe, and the host-free `siwc-core` extraction (bundled). Pre-header admission deadline ported from 2.0.0. 591/591 tests, 33 files; 161-file tarball |
+| 2.1.0 | 2026-12-02 | The rc.5 engine line ported onto main: reliability, auth hardening, catalog freshness, UX, the live probe, host-free `siwc-core` extraction (bundled), pre-header admission deadline from 2.0.0, plus R4 discovery metadata (`dsh` manifest, `icon`, `locale/*.json`), `siwc_discover` tool, and CLI `discover` |
 | 2.0.2 (npm) | 2026-11-11 | Cache-affinity and reasoning fixes on the 2.0.x label; reverted the 2.0.0 adapter/locale additions |
 | 2.0.1 (npm) | 2026-11-10 | Published to npm; does **not** contain the rc.5 engine line |
 | 2.0.0 (npm) | 2026-11-10 | Published to npm; added the pre-header deadline and bilingual provider messages (both reverted in 2.0.2) |
@@ -482,4 +491,4 @@ There is no `CITATION.cff` and no DOI yet, so cite the repo directly:
 
 ---
 
-<sub>Facts checked against `main` at `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` and the `release/2.1.0` working tree on 2026-12-02 (Node 24.22.1): typecheck exit 0, 591/591 tests across 33 files, `npm pack` 161 files with `node_modules/siwc-core` bundled, tarball installed and imported. Translations: [简体中文](WIKI.zh-CN.md).</sub>
+<sub>Facts checked against `main` at `883ad1c5403b1ff1b03eebc0b35a3c4d456d2b53` and the `release/2.1.0` working tree on 2026-12-02 (Node 24.22.1): `typecheck` exit 0, 604/604 tests across 34 files, `npm pack` 165 files (`335.3 kB` packed, `1.3 MB` unpacked) with `node_modules/siwc-core` bundled, and isolated `DSH_HOME` qualification. Translations: [简体中文](WIKI.zh-CN.md).</sub>

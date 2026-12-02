@@ -2,6 +2,7 @@
   "name": "dsh-chatgpt-siwc",
   "version": "2.1.0",
   "description": "Sign in with ChatGPT provider for DeepSeek Harness · 为 DeepSeek Harness 提供 ChatGPT 登录与套餐模型接入",
+  "icon": "./visual/icon.svg",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -10,15 +11,17 @@
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
-    "chatgpt",
+    "dsh",
+    "provider",
+    "llm-provider",
     "sign-in-with-chatgpt",
     "siwc",
+    "chatgpt",
     "oauth",
     "openai",
     "deepseek",
     "cordis",
-    "chatgpt-plus",
-    "llm-provider"
+    "chatgpt-plus"
   ],
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -29,6 +32,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./discover": {
+      "types": "./lib/discover.d.ts",
+      "import": "./lib/discover.js"
     },
     "./client": {
       "default": "./lib/client.js"
@@ -67,8 +74,10 @@
     "test": "npm run build && node node_modules/vitest/vitest.mjs run"
   },
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
-      "patch": "./cordis.patch.yml"
+      "patch": "./cordis.patch.yml",
+      "listedByDefault": true
     },
     "client": {
       "platform": "web",
