@@ -25,8 +25,15 @@ workspace is a historical comparison, not a source to overlay again.
   zero vulnerabilities. DSH dependency upgrades require separate compatibility
   qualification and were not applied automatically. Existing historical changelog
   references to the removed host i18n shim remain historical, not current routes.
-- At qualification, origin/main was `e1b88ea` and npm `latest` was `2.1.0`.
-  Push/publication results are not claimed here until independently verified.
+- Release source commit `a3fb0cdf644916205eb6e2ed2ca6b7dda40fb99a` was pushed
+  to canonical origin/main. A fresh clone passed locked install, typecheck,
+  all 637 tests, and pack; hosted CI run `47064050407` passed on Node 22 and 24.
+- npm publication of the exact clean-clone tarball was initiated with public
+  access and tag `latest`, but is waiting for operator browser authentication.
+  The registry still reports `latest: 2.1.0`; publication is not complete.
+  Qualified tarball SHA-1: `c3f6333992a31cdde0c625b9e0b22e27823e3853`.
+  The working-tree tarball has identical file bytes but one different local
+  source permission; the clean-clone tarball is the publication artifact.
   The sibling wiki checkout is outside this repo/npm publication scope.
 
 ## 2.2.0 (2026-12-02): speed tier, catalog merge, context budget, telemetry card & live measurements
