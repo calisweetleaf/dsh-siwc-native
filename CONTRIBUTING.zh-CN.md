@@ -61,7 +61,7 @@ npm test           # 先构建，再运行 vitest
    5. `locale/en.json`
    6. `locale/zh.json`
 2. 运行 `npm test`（`tests/i18n.test.ts` 强制校验键集合一致、`{placeholder}` 名称一致、`zh` 包含中文字符、遵循 `你` / `账户` 术语表、`docs/DETAIL*.md` 路径规范以及 `README.md` / `README.zh-CN.md` 的章节与代码块一致）。
-3. 更新 Wiki 翻译（`docs/WIKI.zh-CN.md`）时，将头部注释中的 `source_sha256` 更新为 `docs/WIKI.md` 的**整文件字节 SHA-256**（`sha256sum docs/WIKI.md`），并在同步 Wiki 仓库时运行 `node scripts/sync-wiki.mjs`。
+3. 更新多页 Wiki（`docs/wiki/*.md`）时，保持每一对 `<Page>.md` 与 `<Page>-zh-CN.md` 同步；若同时修改 `docs/WIKI*.md`，将 `docs/WIKI.zh-CN.md` 头部注释中的 `source_sha256` 更新为 `docs/WIKI.md` 的**整文件字节 SHA-256**（`sha256sum docs/WIKI.md`），并运行 `node scripts/sync-wiki.mjs` 将 `docs/wiki/*.md` 同步到同级 Wiki 仓库。
 
 ## 提交更改
 

@@ -2,10 +2,39 @@
 
 **Generated:** 2026-12-03
 **Root Path:** `.` (repository root; local dependencies, Git internals, and private release history omitted)
-**Release source files:** 278
+**Release source files:** 306
 
 ```
 ├── docs
+│   ├── wiki
+│   │   ├── _Footer.md
+│   │   ├── _Sidebar.md
+│   │   ├── Architecture-zh-CN.md
+│   │   ├── Architecture.md
+│   │   ├── Changelog-zh-CN.md
+│   │   ├── Changelog.md
+│   │   ├── CLI-and-doctor-zh-CN.md
+│   │   ├── CLI-and-doctor.md
+│   │   ├── Configuration-zh-CN.md
+│   │   ├── Configuration.md
+│   │   ├── Contributing-zh-CN.md
+│   │   ├── Contributing.md
+│   │   ├── FAQ-zh-CN.md
+│   │   ├── FAQ.md
+│   │   ├── Home-zh-CN.md
+│   │   ├── Home.md
+│   │   ├── Install-zh-CN.md
+│   │   ├── Install.md
+│   │   ├── Models-and-catalog-zh-CN.md
+│   │   ├── Models-and-catalog.md
+│   │   ├── Prompt-cache-zh-CN.md
+│   │   ├── Prompt-cache.md
+│   │   ├── Route-and-compliance-zh-CN.md
+│   │   ├── Route-and-compliance.md
+│   │   ├── Sign-in-and-accounts-zh-CN.md
+│   │   ├── Sign-in-and-accounts.md
+│   │   ├── Troubleshooting-zh-CN.md
+│   │   └── Troubleshooting.md
 │   ├── DETAIL.md
 │   ├── DETAIL.zh.md
 │   ├── WIKI.md

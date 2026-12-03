@@ -6,7 +6,7 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 2.3.0 — 2026-12-03
 
 ### Added
 
@@ -39,6 +39,7 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 
 ### Fixed
 
+- Standalone CLI module boundary (`src/modalities.ts`): moved `SERIALIZABLE_INPUT_MODALITIES` into a zero-import leaf re-exported by `src/serialize.ts` so `lib/bin.js` and `lib/discover.js` execute cleanly inside `pnpm`-installed DSH profiles where `@deepseek-ai/*` peers are provided at runtime rather than materialized on disk.
 - Restored the localized `catalogAccountChanged` refusal lost in 2.0.2
   (`cf9c5d7`): `AccountsStore.saveModels` throws
   `SiwcError.fromKey('catalogAccountChanged', 'CATALOG_ACCOUNT_CHANGED')` with

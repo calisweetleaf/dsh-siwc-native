@@ -66,7 +66,7 @@ To add or extend a user-facing language:
    5. `locale/en.json`
    6. `locale/zh.json`
 2. Run `npm test` (`tests/i18n.test.ts` enforces identical keys, identical `{placeholder}` names, CJK characters on `zh`, `你` / `账户` glossary compliance, `docs/DETAIL*.md` path rules, and `README.md` / `README.zh-CN.md` section/code-fence parity).
-3. For wiki translations (`docs/WIKI.zh-CN.md`), set `source_sha256` in the header comment to the **full-bytes SHA-256** of `docs/WIKI.md` (`sha256sum docs/WIKI.md`), then run `node scripts/sync-wiki.mjs` when syncing the wiki checkout.
+3. For wiki pages (`docs/wiki/*.md`), keep every `<Page>.md` and `<Page>-zh-CN.md` pair synchronized, update `docs/WIKI.zh-CN.md` `source_sha256` (`sha256sum docs/WIKI.md`) if touching `docs/WIKI*.md`, and run `node scripts/sync-wiki.mjs` to sync `docs/wiki/*.md` into the sibling wiki checkout.
 
 ## Submitting changes
 

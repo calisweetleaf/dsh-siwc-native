@@ -9,7 +9,7 @@
 [![许可](https://img.shields.io/npm/l/dsh-chatgpt-siwc?style=for-the-badge)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-4D6BFE?style=for-the-badge)](package.json)
-[![测试](https://img.shields.io/badge/测试-637%20通过-2EA043?style=for-the-badge)](tests)
+[![测试](https://img.shields.io/badge/测试-672%20通过-2EA043?style=for-the-badge)](tests)
 [![提示缓存](https://img.shields.io/badge/提示缓存-96.8%25%20实测-555555?style=for-the-badge)](#缓存实测)
 
 [![Wiki](https://img.shields.io/badge/文档-Wiki-0969DA)](https://github.com/calisweetleaf/dsh-siwc-native/wiki/Home-zh-CN) [![GitHub 仓库](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ 语料库贡献者](https://img.shields.io/badge/XERJ语料库-贡献者-8A2BE2)](https://hub.xerj.org/contributors/calisweetleaf)
@@ -177,13 +177,13 @@ dsh-chatgpt-siwc help
 
 ## 状态
 
-本节说明目前哪些可用、哪些还不行。2.2.0 版本已在本源码树中准备就绪；在 2.2.0 发布之前，npm `latest` 上的正式版本是 2.1.0，上方的 npm 徽章显示的是实际已发布的版本。
+本节说明目前哪些可用、哪些还不行。2.3.0 版本是当前 npm `latest` 上的正式发布版本（`v2.3.0`），上方的 npm 徽章显示的是实际已发布的版本。
 
-可用：SIWC 登录、按 slug 合并的模型发现（离线时回退到缓存目录）、按模型的推理强度、`contextBudget` 与 `modelOverrides` 钳制、带 **Cache Hit %**、缓存目录表和被动用量窗口读数的设置卡片，以及上文实测的提示缓存。
+可用：SIWC 登录、按 slug 合并的模型发现（离线时回退到缓存目录）、按模型门控的表面图片输入（`input_image` `data:` URL）、按模型的推理力度、`contextBudget` 与 `modelOverrides` 钳制、带 **Cache Hit %**、缓存目录表和被动用量窗口读数的设置卡片，以及上文实测的提示缓存。
 
 未完成事项，直说如下：
 
-- **图片输入按模型生效；文件仍为文本。** 自未发布的图片输入改动起，用户消息中的图片仅会发给目录声明支持图片输入的模型，作为 `input_image`（`data:` URL，支持 PNG/JPEG/WEBP/GIF，单张不超过 20 MiB，单次请求 base64 合计不超过 64 MiB）；其他模型收到宿主的文本占位符。文件和工具结果内的图片仍以文本发送。尚未在线上 API 实测。
+- **图片输入按模型生效；文件仍为文本。** 自 2.3.0 起，用户消息中的图片仅会发给目录声明支持图片输入的模型，作为 `input_image`（`data:` URL，支持 PNG/JPEG/WEBP/GIF，单张不超过 20 MiB，单次请求 base64 合计不超过 64 MiB）；其他模型收到宿主的文本占位符。文件和工具结果内的图片仍以文本发送。尚未在线上 API 实测。
 - **Fast 档尚未被证实生效。** 实时 `priority` 探针返回 HTTP `200`，但 `response.created` 报告 `service_tier: 'auto'`，`response.completed` 报告 `service_tier: 'default'`。请求本身发送正确；套餐是否真正采用了它尚未确认。
 - **Ultra 实际推理尚未测试。** 对于声明支持 Ultra 的模型，它会出现在选择器中。
 - **尚无 Codex CLI A/B。** 与 Codex CLI 的同任务缓存对比尚未进行。

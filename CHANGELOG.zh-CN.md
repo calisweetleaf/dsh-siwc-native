@@ -6,7 +6,7 @@
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)；版本遵循
 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
-## 未发布
+## 2.3.0 — 2026-12-03
 
 ### 新增
 
@@ -32,6 +32,7 @@
 
 ### 修复
 
+- 独立 CLI 模块边界（`src/modalities.ts`）：将 `SERIALIZABLE_INPUT_MODALITIES` 拆入零导入叶模块并由 `src/serialize.ts` 重新导出，确保在由 `pnpm` 安装的 DSH profile（`@deepseek-ai/*` 由运行时提供而非落盘）下，`lib/bin.js` 与 `lib/discover.js` 可独立正常运行。
 - 恢复 2.0.2（`cf9c5d7`）中丢失的本地化 `catalogAccountChanged` 错误：
   `AccountsStore.saveModels` 抛出
   `SiwcError.fromKey('catalogAccountChanged', 'CATALOG_ACCOUNT_CHANGED')`，使用 rc.3 的

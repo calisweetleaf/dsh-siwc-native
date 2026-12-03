@@ -39,7 +39,7 @@ const shippedFiles = [
 
 describe('release boundary', () => {
   it('keeps local build and edit artifacts out of the package root', () => {
-    for (const artifact of ['.surgeon', 'zip-archives', 'dsh-siwc-current.zip', 'patches']) {
+    for (const artifact of ['.surgeon', 'zip-archives', 'dsh-siwc-current.zip']) {
       expect(existsSync(join(root, artifact)), `${artifact} must not be in the release tree`).toBe(false)
     }
     expect(readdirSync(root).filter(name => name.endsWith('.tgz'))).toEqual([])

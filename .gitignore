@@ -5,5 +5,9 @@
 npm-debug.log*
 *.tgz
 
+# Local patch & release archives (kept in working folder, not published)
+/patches/
+/releases/
+
 # Surgeon edit journal (per-workspace, never committed)
 .surgeon/

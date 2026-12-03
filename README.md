@@ -9,7 +9,7 @@ English | [简体中文](README.zh-CN.md)
 [![License](https://img.shields.io/npm/l/dsh-chatgpt-siwc?style=for-the-badge)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-4D6BFE?style=for-the-badge)](package.json)
-[![Tests](https://img.shields.io/badge/tests-637%20passing-2EA043?style=for-the-badge)](tests)
+[![Tests](https://img.shields.io/badge/tests-672%20passing-2EA043?style=for-the-badge)](tests)
 [![Prompt cache](https://img.shields.io/badge/prompt%20cache-96.8%25%20measured-555555?style=for-the-badge)](#cache-evidence)
 
 [![Wiki](https://img.shields.io/badge/docs-Wiki-0969DA)](https://github.com/calisweetleaf/dsh-siwc-native/wiki) [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/calisweetleaf/badge.svg)](https://hub.xerj.org/contributors/calisweetleaf)
@@ -177,13 +177,13 @@ The tests cover everything verifiable without an account, using injected fakes r
 
 ## Status
 
-This section says what works today and what does not yet. Version 2.2.0 is prepared in this tree; 2.1.0 is the release on npm `latest` until 2.2.0 is published, and the npm badge above shows what is actually live.
+This section says what works today and what does not yet. Version 2.3.0 is the current release on npm `latest` (`v2.3.0`), and the npm badge above shows what is live.
 
-Working: SIWC sign-in, merge-per-slug model discovery with offline fallback to the cached catalog, per-model efforts, `contextBudget` and `modelOverrides` clamping, the settings card with **Cache Hit %**, the cached catalog table, and the passive usage-window readout, and the prompt cache measured above.
+Working: SIWC sign-in, merge-per-slug model discovery with offline fallback to the cached catalog, per-model surface image input (`input_image` `data:` URLs), per-model efforts, `contextBudget` and `modelOverrides` clamping, the settings card with **Cache Hit %**, the cached catalog table, and the passive usage-window readout, and the prompt cache measured above.
 
 Open items, stated plainly:
 
-- **Image input is per model; files are text.** Since the Unreleased image-input change, a user-message image is sent as `input_image` (`data:` URL, PNG/JPEG/WEBP/GIF, at most 20 MiB per image and 64 MiB of base64 per request) only to a model whose catalog discloses image input; other models get the host's text placeholder. Files and images inside tool results still go out as text. Not yet exercised against the live API.
+- **Image input is per model; files are text.** Since 2.3.0, a user-message image is sent as `input_image` (`data:` URL, PNG/JPEG/WEBP/GIF, at most 20 MiB per image and 64 MiB of base64 per request) only to a model whose catalog discloses image input; other models get the host's text placeholder. Files and images inside tool results still go out as text. Not yet exercised against the live API.
 - **The Fast tier is not yet proven to apply.** The live `priority` probe returned HTTP `200`, but `response.created` reported `service_tier: 'auto'` and `response.completed` reported `service_tier: 'default'`. The request is sent correctly; whether the plan honours it is unconfirmed.
 - **Live Ultra inference is not tested.** Ultra appears in the picker for models that advertise it.
 - **No Codex CLI A/B yet.** A same-task cache comparison against the Codex CLI has not been run.
