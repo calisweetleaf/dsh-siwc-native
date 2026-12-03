@@ -18,7 +18,7 @@ import type { CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
 import { doctorReport, loadedIdentity } from './doctor.ts'
 import { ensureAccessToken, fetchModels, modelCatalogEndpoint } from './oauth.ts'
 import { AccountsStore, isSignedIn, planGranted } from './store.ts'
-import { SERIALIZABLE_INPUT_MODALITIES } from './serialize.ts'
+import { SERIALIZABLE_INPUT_MODALITIES } from './modalities.ts'
 
 /** Canonical DSH tool name for inspecting this plugin and its models. */
 export const SIWC_DISCOVERY_TOOL_NAME = 'siwc_discover'

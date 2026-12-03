@@ -52,6 +52,7 @@ import { buildResponsesRequest } from 'siwc-core/core/wire/request'
 import type { ResponsesRequest } from 'siwc-core/core/wire/request'
 import type { SiwcAssistantPart, SiwcInputPart, SiwcItem, SiwcRequest, SiwcReplayRecord } from 'siwc-core/core/ir'
 import type { PreparedImage } from './images.ts'
+import { SERIALIZABLE_INPUT_MODALITIES as RAW_SERIALIZABLE_INPUT_MODALITIES } from './modalities.ts'
 
 export { EFFORT_MAP, promptCacheKey, replayKey } from 'siwc-core/core/wire/request'
 export type { ResponsesInputItem, ResponsesRequest } from 'siwc-core/core/wire/request'
@@ -76,7 +77,7 @@ export type SiwcReplayBlock = { encrypted_content: string; summary: { type: 'sum
  * intersected with this one, so only a model that discloses image input is
  * ever declared image-capable. Files are never carried (handle text only).
  */
-export const SERIALIZABLE_INPUT_MODALITIES: readonly ModelModality[] = Object.freeze(['text', 'image'])
+export const SERIALIZABLE_INPUT_MODALITIES: readonly ModelModality[] = RAW_SERIALIZABLE_INPUT_MODALITIES
 
 /** Image request versions keyed by attachment id, prepared by the adapter for an image-capable model. */
 export type SerializeImages = ReadonlyMap<string, PreparedImage>

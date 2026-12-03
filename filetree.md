@@ -2,17 +2,17 @@
 
 **Generated:** 2026-12-03
 **Root Path:** `.` (repository root; local dependencies, Git internals, and private release history omitted)
-**Release source files:** 268
+**Release source files:** 278
 
 ```
-├── .github
-│   └── workflows
-│       └── ci.yml
 ├── docs
 │   ├── DETAIL.md
 │   ├── DETAIL.zh.md
 │   ├── WIKI.md
 │   └── WIKI.zh-CN.md
+├── .github
+│   └── workflows
+│       └── ci.yml
 ├── lib
 │   ├── locales
 │   │   ├── cli.d.ts
@@ -41,12 +41,18 @@
 │   ├── doctor.d.ts
 │   ├── doctor.js
 │   ├── doctor.js.map
+│   ├── images.d.ts
+│   ├── images.js
+│   ├── images.js.map
 │   ├── index.d.ts
 │   ├── index.js
 │   ├── index.js.map
 │   ├── jwt.d.ts
 │   ├── jwt.js
 │   ├── jwt.js.map
+│   ├── modalities.d.ts
+│   ├── modalities.js
+│   ├── modalities.js.map
 │   ├── oauth.d.ts
 │   ├── oauth.js
 │   ├── oauth.js.map
@@ -189,8 +195,10 @@
 │   ├── bin.ts
 │   ├── discover.ts
 │   ├── doctor.ts
+│   ├── images.ts
 │   ├── index.ts
 │   ├── jwt.ts
+│   ├── modalities.ts
 │   ├── oauth.ts
 │   ├── pages.ts
 │   ├── platform-dsh.ts
@@ -259,6 +267,7 @@
 │   ├── discovery.test.ts
 │   ├── golden-capture.test.ts
 │   ├── i18n.test.ts
+│   ├── image-input.test.ts
 │   ├── jwt.test.ts
 │   ├── lifecycle.test.ts
 │   ├── login-recovery.test.ts
@@ -274,6 +283,7 @@
 │   ├── security.test.ts
 │   ├── serialize.test.ts
 │   ├── sse.test.ts
+│   ├── store-account-changed.test.ts
 │   ├── store-fixture.ts
 │   ├── support.ts
 │   ├── thinking.test.ts
@@ -281,7 +291,6 @@
 │   └── vault-platform.test.ts
 ├── visual
 │   └── icon.svg
-├── .gitignore
 ├── AGENTS.md
 ├── CHANGELOG.md
 ├── CHANGELOG.zh-CN.md
@@ -290,6 +299,7 @@
 ├── CONTRIBUTING.zh-CN.md
 ├── cordis.patch.yml
 ├── filetree.md
+├── .gitignore
 ├── LICENSE
 ├── MEMORY.md
 ├── package-lock.json

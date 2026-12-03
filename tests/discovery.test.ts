@@ -535,4 +535,32 @@ describe('discoverSiwc v2.2.0 merge-per-slug and hidden/utility filtering', () =
     expect((await discoverSiwc({ store, includeHiddenModels: true })).models.items.map(i => i.slug)).toEqual(['gpt-listed', 'gpt-hidden'])
     expect((await discoverSiwc({ store, includeHiddenModels: true, modelOverrides: { 'gpt-reserve': { contextWindow: 64000 } } })).models.items.map(i => i.slug)).toEqual(['gpt-listed', 'gpt-hidden', 'gpt-reserve'])
   })
+
+  it('executes built lib/bin.js discover --json standalone with zero @deepseek-ai/* packages on disk', async () => {
+    const { cpSync, mkdtempSync, mkdirSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join, resolve } = await import('node:path')
+    const { execFileSync } = await import('node:child_process')
+
+    const repoRoot = resolve(import.meta.dirname, '..')
+    const isolated = mkdtempSync(join(tmpdir(), 'siwc-standalone-cli-'))
+    try {
+      const pkgDir = join(isolated, 'pkg')
+      mkdirSync(join(pkgDir, 'node_modules'), { recursive: true })
+      cpSync(join(repoRoot, 'package.json'), join(pkgDir, 'package.json'))
+      cpSync(join(repoRoot, 'lib'), join(pkgDir, 'lib'), { recursive: true })
+      cpSync(join(repoRoot, 'packages', 'siwc-core'), join(pkgDir, 'node_modules', 'siwc-core'), { recursive: true })
+
+      const out = execFileSync(
+        process.execPath,
+        [join(pkgDir, 'lib', 'bin.js'), 'discover', '--json', '--store', join(isolated, 'accounts.json')],
+        { encoding: 'utf8', env: { HOME: isolated, PATH: process.env.PATH ?? '' } },
+      )
+      const parsed = JSON.parse(out) as { capabilities: { textOnlyInput: boolean; surfaceImageInput: boolean } }
+      expect(parsed.capabilities.textOnlyInput).toBe(false)
+      expect(parsed.capabilities.surfaceImageInput).toBe(true)
+    } finally {
+      rmSync(isolated, { recursive: true, force: true })
+    }
+  })
 })
