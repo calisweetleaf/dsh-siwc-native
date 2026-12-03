@@ -156,7 +156,7 @@ describe('apply', () => {
     expect(report.auth.planGranted).toBe(true)
     expect(report.models.source).toBe('cache')
     expect(report.models.items).toEqual([
-      { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, efforts: ['medium', 'high'] },
+      { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, efforts: ['medium', 'high'], imageInput: false },
     ])
 
     // Unloading disposes the registered siwc_discover tool handle.
@@ -313,7 +313,7 @@ describe('apply', () => {
       const offlineFallback = await discover({})
       expect(fetchSpy).toHaveBeenCalledTimes(1)
       expect(offlineFallback).toEqual([
-        { id: 'gpt-6.2', name: 'GPT 6.2', contextWindow: 128000, inputModalities: ['text'] },
+        { id: 'gpt-6.2', name: 'GPT 6.2', contextWindow: 128000, inputModalities: ['text', 'image'] },
         { id: 'gpt-hidden', name: 'Hidden', contextWindow: 272000, inputModalities: ['text'] },
       ])
 

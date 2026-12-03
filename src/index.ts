@@ -41,6 +41,7 @@ import { EFFORT_MAP } from './serialize.ts'
 import { AccountsStore } from './store.ts'
 import { loadedIdentity } from './doctor.ts'
 import { createSiwcDiscoveryTool } from './discover.ts'
+import type { SiwcImageReader } from './images.ts'
 
 export const name = 'dsh-chatgpt-siwc'
 
@@ -184,6 +185,17 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
     contextBudget: () => current().contextBudget,
     includeHiddenModels: () => current().includeHiddenModels,
     streamIdleTimeoutMs: () => current().streamIdleTimeoutMs,
+    // The host attachment service, resolved per call and never required: the
+    // plugin loads without it, and only an image request to an image-capable
+    // model needs it (it then fails with a clear UNSUPPORTED_CONTENT).
+    attachments: () => {
+      try {
+        const get: unknown = Reflect.get(ctx, 'get')
+        return typeof get === 'function' ? get.call(ctx, 'attachments') as SiwcImageReader | undefined : undefined
+      } catch {
+        return undefined
+      }
+    },
   })
 
   // Route and directory registration: one route, swapped atomically when a

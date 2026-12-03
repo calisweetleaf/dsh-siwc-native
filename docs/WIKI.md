@@ -144,7 +144,7 @@ The sign-in half is a separate path from the model-call half. Sign-in is interac
   - Always `store: false`, `stream: true`. Never sends `max_output_tokens`, `temperature`, `top_p`, `prompt_cache_retention`, `truncation`, `metadata`, `user`.
   - Leading system messages become `instructions`; later ones become in-place developer items.
   - Reasoning replay: `include: ['reasoning.encrypted_content']` when effort is not `none`; completed reasoning items re-inserted before their tool calls only when the replay key matches.
-  - **Image & file input:** `siwc-core/core/wire/request` (`buildResponsesRequest`) supports resolved surface `input_image` `data:` URLs (`SiwcInlineImage`) in their exact position while refusing bare image references, files, and attachments inside tool results (`UNSUPPORTED_CONTENT`, `tests/core-image-carriage.test.ts`). In the DSH host mapper (`src/serialize.ts`), `SERIALIZABLE_INPUT_MODALITIES` stays `['text']` and attachments are projected to the host's placeholder/handle text (`textOnlyImageText` / `fileHandleText`, `tests/unsupported-content.test.ts`).
+  - **Image & file input:** `siwc-core/core/wire/request` (`buildResponsesRequest`) renders resolved surface `input_image` `data:` URLs (`SiwcInlineImage`) in their exact position and refuses bare image references, files, and attachments inside tool results (`UNSUPPORTED_CONTENT`, `tests/core-image-carriage.test.ts`). The DSH host mapper (`src/serialize.ts`) declares `SERIALIZABLE_INPUT_MODALITIES = ['text', 'image']`; for a model whose catalog row discloses `image` input the adapter reads each surface user image from the host attachment service (`readImageRequest`, fallback `readImage`; `src/images.ts`), validates PNG/JPEG/WEBP/GIF by magic number, caps one image at 20 MiB and a request at 64 MiB of base64 (over budget → `IMAGE_OFFLOAD_REQUIRED`), and serializes host handle text + `input_image`. Other models, offloaded images, files, and tool-result attachments keep the host's text (`textOnlyImageText` / `offloadedImageText` / `fileHandleText`; `tests/image-input.test.ts`, `tests/unsupported-content.test.ts`).
 
 ```ts
 serializeRequest(options, { reasoningEffort: 'high' })
@@ -181,7 +181,7 @@ serializeRequest(options, { reasoningEffort: 'high' })
 - **Inputs / outputs:** Commands or tool args (`action`, `refresh`, `lang`) in → human text or structured JSON (`plugin`, `auth`, `models`, `capabilities`, `diagnostics`, `summary`) out; no command or tool output prints a token.
 - **Key behaviour:**
   - `login [--no-browser] [--new]`, `doctor`, `discover [--refresh] [--json]`, `status`, `models`, `logout [--purge]`, `help`.
-  - `capabilities` derives `textOnlyInput` and `surfaceImageInput` directly from `SERIALIZABLE_INPUT_MODALITIES` in `src/serialize.ts` (currently `textOnlyInput: true`, `surfaceImageInput: false`, `fileInput: false`, `toolResultAttachmentInput: false` while the host mapper projects images to text).
+  - `capabilities` derives `textOnlyInput` and `surfaceImageInput` from `SERIALIZABLE_INPUT_MODALITIES` and the catalog: `surfaceImageInput: true`; `textOnlyInput: true` only when the known catalog has no image-disclosing model; `fileInput: false`, `toolResultAttachmentInput: false`. Each `models.items[]` row carries `imageInput`.
   - `siwc_discover` is registered optionally via `ctx.inject(['tools'], ...)` in `src/index.ts` (keeping `inject = ['llm']` unchanged so `tools` absence never blocks plugin load); `isConcurrencySafe` is `true` whenever `refresh !== true`.
   - `src/discover.ts` has zero `@deepseek-ai/*`, `react`, or `dsh-*` imports so `HOST_ALLOWLIST` in `tests/architecture.test.ts` stays unchanged.
   - Human output is English or Simplified Chinese (`--lang zh|en`, else `LC_ALL` → `LC_MESSAGES` → `LANG`); JSON, error codes, model slugs and URLs are never translated.
@@ -415,7 +415,7 @@ import { setHasher } from 'siwc-core/hasher'
 | Live Ultra inference | Not tested | Ultra shown in picker for GPT-6.1 Terra (v0.2.1-rc.3) |
 | `2.1.0` release | Released | Tagged `v2.1.0`, published on npm `latest` (`e1b88ea`) |
 | `2.2.0` release | Prepared (pre-publish gate) | Workstreams A–E implemented and verified locally; stop-before-publish gate active before `git push` / `v2.2.0` / `npm publish` |
-| Image / file input | Core surface-image ready; host text-projected | `siwc-core` renders resolved surface `SiwcInlineImage` bytes to `input_image` `data:` URLs while refusing bare references, files, and tool-result attachments (`UNSUPPORTED_CONTENT`). Host `src/serialize.ts` currently projects attachments to text (`SERIALIZABLE_INPUT_MODALITIES = ['text']`) |
+| Image / file input | Surface images per model (Unreleased); files text-projected | User-message images go out as `input_image` `data:` URLs only for models whose catalog discloses `image` input (PNG/JPEG/WEBP/GIF, 20 MiB per image, 64 MiB base64 per request, `IMAGE_OFFLOAD_REQUIRED` over budget). Files and tool-result attachments stay text. Not yet exercised against the live API |
 | Hosted tools | Not planned | Unsupported on the plan route |
 
 Known limits:
@@ -428,7 +428,7 @@ Known limits:
 Next:
 
 - Operator: approve and run final publish for `2.2.0` (`v2.2.0` tag, npm `latest`, collapsed `Home.md` + `Home-zh-CN.md` wiki push).
-- Hydrate inline image bytes in `src/serialize.ts` so `siwc-core`'s `input_image` carriage becomes reachable from the harness.
+- Run one live image request on an image-disclosing model to confirm the plan route accepts `input_image` `data:` URLs end to end.
 - Separate same-task Codex CLI A/B cache comparison (optional).
 
 ## Contributing

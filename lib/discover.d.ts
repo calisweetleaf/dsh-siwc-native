@@ -25,6 +25,8 @@ export interface SiwcDiscoveryModelItem {
     displayName: string;
     contextWindow: number | null;
     efforts: string[];
+    /** True when this model's catalog row discloses image input and requests carry its images as `input_image`. */
+    imageInput: boolean;
 }
 /** Complete, token-free discovery report for `dsh-chatgpt-siwc`. */
 export interface SiwcDiscoveryReport {

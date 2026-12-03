@@ -30,6 +30,7 @@
  */
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
 import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, ModelModality, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@deepseek-ai/dsh-llm';
+import type { SiwcImageReader, SiwcImageRef } from './images.ts';
 import type { PrefixCacheRecord } from './prefix-fingerprint.ts';
 import type { AccountsStore, CatalogModel, UsageWindowSnapshot } from './store.ts';
 /** One user-declared metadata correction for a model id (design §2.4). */
@@ -62,9 +63,21 @@ export interface SiwcAdapterOptions {
     prefixLog?: (record: PrefixCacheRecord) => void;
     /** Provider-owned request-retry policy; the host (dsh-llm-retry) executes it. Omission selects the normal defaults. */
     retryPolicy?: RetryPolicyConfig;
+    /**
+     * The host attachment service (`ctx.attachments`), resolved per call. Image
+     * bytes are read from it only for a model whose catalog discloses image
+     * input; absent, such a request fails with a clear UNSUPPORTED_CONTENT.
+     */
+    attachments?: () => SiwcImageReader | undefined;
 }
 /** Display name of the one provider route this adapter serves. */
 export declare const PROVIDER_DISPLAY_NAME = "ChatGPT (Sign in with ChatGPT)";
+/**
+ * The modalities one catalog row can actually be sent: the listing's
+ * advertised set intersected with what the serializer carries. Only a row that
+ * discloses `image` is image-capable; a silent listing yields text-only as a
+ * derived floor, not a provider assertion.
+ */
 export declare function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[];
 export declare class ChatGptSiwcAdapter extends LlmAdapter {
     private readonly storeSource;
@@ -79,6 +92,7 @@ export declare class ChatGptSiwcAdapter extends LlmAdapter {
     private readonly prefixLog?;
     private readonly prefixTracker?;
     private readonly retryPolicyConfig?;
+    private readonly attachmentsSource;
     private readonly client;
     lastUsageWindow?: UsageWindowSnapshot;
     constructor(options: SiwcAdapterOptions);
@@ -87,6 +101,26 @@ export declare class ChatGptSiwcAdapter extends LlmAdapter {
     providerInfo(provider: string): LlmProviderInfo;
     /** The resolved request-retry policy the host executes for this route (P3 engine-owned retries). */
     providerRetryPolicy(provider: string): ResolvedRetryPolicy;
+    /**
+     * The request version this route asks the attachment store for: the
+     * normalized image's own dimensions, encoded bytes capped at MAX_IMAGE_BYTES
+     * (the store walks its quality ladder to fit). The token meter reads the
+     * same target, so estimate and wire agree.
+     */
+    imageRequestTarget(_provider: string, _model: string, image: SiwcImageRef): {
+        width: number;
+        height: number;
+        maxBytes: number;
+    };
+    /**
+     * Read, validate and budget every surface user image for an image-capable
+     * model. Fails before the request is sent: bad media type / bytes / size as
+     * UNSUPPORTED_CONTENT, an unreadable attachment as UNSUPPORTED_CONTENT with
+     * the store's message withheld, and a request over the image budget as
+     * IMAGE_OFFLOAD_REQUIRED naming how many oldest occurrences to offload.
+     * Never logs; no message carries image bytes.
+     */
+    private prepareImages;
     /** An explicit Cordis discovery request rebuilds the current account's index. */
     refreshModelCatalog(signal?: AbortSignal): Promise<CatalogModel[]>;
     /** Read the cached catalog for offline discovery fallback without hitting the network. */

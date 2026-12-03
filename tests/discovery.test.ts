@@ -101,9 +101,10 @@ describe('discoverSiwc', () => {
       sessionAffinityHeader: 'session-id',
       systemPromptUpdate: 'in-history',
       encryptedReasoningReplay: true,
-      // The serializer still projects images to placeholder text (SERIALIZABLE_INPUT_MODALITIES = ['text']).
-      textOnlyInput: true,
-      surfaceImageInput: false,
+      // The serializer carries surface user images (SERIALIZABLE_INPUT_MODALITIES includes 'image');
+      // with no known catalog the route is not claimed text-only.
+      textOnlyInput: false,
+      surfaceImageInput: true,
       fileInput: false,
       toolResultAttachmentInput: false,
     })
@@ -153,8 +154,8 @@ describe('discoverSiwc', () => {
       count: 2,
       updatedAt: new Date(fetchedAt).toISOString(),
       items: [
-        { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, efforts: ['low', 'medium', 'high'] },
-        { slug: 'gpt-6-luna', displayName: 'GPT-6 Luna', contextWindow: null, efforts: [] },
+        { slug: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol', contextWindow: 272000, efforts: ['low', 'medium', 'high'], imageInput: false },
+        { slug: 'gpt-6-luna', displayName: 'GPT-6 Luna', contextWindow: null, efforts: [], imageInput: false },
       ],
     })
     expect(full.summary.en).toContain('2 models (cache)')
@@ -215,7 +216,7 @@ describe('discoverSiwc', () => {
     expect(live.models.count).toBe(1)
     expect(live.models.updatedAt).not.toBeNull()
     expect(live.models.items).toEqual([
-      { slug: 'gpt-6.2-live', displayName: 'GPT-6.2 Live', contextWindow: 128000, efforts: ['medium', 'high'] },
+      { slug: 'gpt-6.2-live', displayName: 'GPT-6.2 Live', contextWindow: 128000, efforts: ['medium', 'high'], imageInput: false },
     ])
     expect(live.summary.en).toContain('1 model (live)')
     expect(live.summary.zh).toContain('1 个模型（来源：实时刷新）')
@@ -229,7 +230,7 @@ describe('discoverSiwc', () => {
     const fallback = await discoverSiwc({ store, refresh: true })
     expect(fallback.models.source).toBe('cache')
     expect(fallback.models.items).toEqual([
-      { slug: 'gpt-6.2-live', displayName: 'GPT-6.2 Live', contextWindow: 128000, efforts: ['medium', 'high'] },
+      { slug: 'gpt-6.2-live', displayName: 'GPT-6.2 Live', contextWindow: 128000, efforts: ['medium', 'high'], imageInput: false },
     ])
     expect(fallback.summary.en).toContain('Bearer [redacted]')
     expect(fallback.summary.en).toContain('using cached catalog')
@@ -255,7 +256,7 @@ describe('discoverSiwc', () => {
     })
     expect(liveFromAdapter.models.source).toBe('live')
     expect(liveFromAdapter.models.items).toEqual([
-      { slug: 'adapter-live', displayName: 'Adapter Live', contextWindow: 64000, efforts: ['high'] },
+      { slug: 'adapter-live', displayName: 'Adapter Live', contextWindow: 64000, efforts: ['high'], imageInput: false },
     ])
 
     const fallbackFromAdapter = await discoverSiwc({
@@ -511,7 +512,7 @@ describe('discoverSiwc v2.2.0 merge-per-slug and hidden/utility filtering', () =
     const report = await discoverSiwc({ store, refresh: true })
     expect(report.models.source).toBe('live')
     expect(report.models.items).toEqual([
-      { slug: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', contextWindow: 272000, efforts: ['low', 'high'] },
+      { slug: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', contextWindow: 272000, efforts: ['low', 'high'], imageInput: false },
     ])
     const saved = (await store.active())!.models![0]!
     expect(saved.unsupportedServiceTiers).toEqual(['priority'])

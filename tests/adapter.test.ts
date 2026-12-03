@@ -510,7 +510,7 @@ describe('catalog capacity declarations', () => {
     expect((await adapter.resolveModel('chatgpt', 'unknown-model')).context).toBeUndefined()
   })
 
-  it('modalities are derived: advertised image stays text-only until the serializer carries it', async () => {
+  it('modalities are derived: only a row that discloses image input is image-capable', async () => {
     const store = await signedInStore()
     const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ models: [
       { slug: 'vision-model', visibility: 'list', input_modalities: ['text', 'image'] },
@@ -518,9 +518,10 @@ describe('catalog capacity declarations', () => {
     ] }))
     const adapter = new ChatGptSiwcAdapter({ store, fetchFn })
     const listed = await adapter.listModels('chatgpt')
-    expect(listed.map(row => row.inputModalities)).toEqual([['text'], ['text']])
-    expect((await adapter.resolveModel('chatgpt', 'vision-model')).inputModalities).toEqual(['text'])
-    // The advertised fact survives in the stored catalog even though requests cannot carry it yet.
+    expect(listed.map(row => row.inputModalities)).toEqual([['text', 'image'], ['text']])
+    expect((await adapter.resolveModel('chatgpt', 'vision-model')).inputModalities).toEqual(['text', 'image'])
+    expect((await adapter.resolveModel('chatgpt', 'silent-model')).inputModalities).toEqual(['text'])
+    // The advertised fact is stored verbatim in the catalog.
     expect((await store.active())!.models!.find(m => m.slug === 'vision-model')!.inputModalities).toEqual(['text', 'image'])
   })
 })

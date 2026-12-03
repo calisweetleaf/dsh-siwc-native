@@ -29,10 +29,11 @@
  * @module dsh-chatgpt-siwc/adapter
  */
 
-import { attributionHeaders, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, isQuotaExceededError, LlmAdapter, LlmError, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId, resolveRetryPolicy, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { attributionHeaders, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, isContextWindowExceededError, isQuotaExceededError, LlmAdapter, LlmError, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId, requiredImageOffload, resolveRetryPolicy, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
   GenerateOptions,
+  ImageBlock,
   LlmModelInfo,
   LlmProviderInfo,
   LlmResolvedModelInfo,
@@ -48,6 +49,9 @@ import { API_BASE_URL } from 'siwc-core/constants'
 import { describeSubscriptionError, isSubscriptionError, isUsageLimitError, SiwcError } from 'siwc-core/errors'
 import { ensureAccessToken, fetchModels, modelCatalogEndpoint } from './oauth.ts'
 import { replayKey, SERIALIZABLE_INPUT_MODALITIES, serializeRequest } from './serialize.ts'
+import type { SerializeImages } from './serialize.ts'
+import { assertImageRef, ImageInputError, MAX_REQUEST_IMAGE_BASE64_BYTES, MAX_REQUEST_IMAGES, prepareImageVersions, siwcImageRequestTarget } from './images.ts'
+import type { SiwcImageReader, SiwcImageRef } from './images.ts'
 import { SiwcClient } from 'siwc-core/core/engine/client'
 import type { SiwcAdmissionFailure } from 'siwc-core/core/engine/client'
 import { ResponsesTranslator } from 'siwc-core/core/stream/translator'
@@ -90,6 +94,31 @@ export interface SiwcAdapterOptions {
   prefixLog?: (record: PrefixCacheRecord) => void
   /** Provider-owned request-retry policy; the host (dsh-llm-retry) executes it. Omission selects the normal defaults. */
   retryPolicy?: RetryPolicyConfig
+  /**
+   * The host attachment service (`ctx.attachments`), resolved per call. Image
+   * bytes are read from it only for a model whose catalog discloses image
+   * input; absent, such a request fails with a clear UNSUPPORTED_CONTENT.
+   */
+  attachments?: () => SiwcImageReader | undefined
+}
+
+/** Surface (non-nested) image occurrences of user messages, in request order. */
+function surfaceUserImages(messages: GenerateOptions['messages']): ImageBlock[] {
+  const images: ImageBlock[] = []
+  for (const message of messages) {
+    if (message.role !== 'user') continue
+    for (const block of message.content) if (block.type === 'image') images.push(block)
+  }
+  return images
+}
+
+/** Any image anywhere in the request, nested tool results included. */
+function requestHasImage(messages: GenerateOptions['messages']): boolean {
+  const walk = (blocks: readonly unknown[]): boolean => blocks.some(raw => {
+    const block = raw as { type?: unknown; content?: unknown }
+    return block.type === 'image' || (block.type === 'tool-result' && Array.isArray(block.content) && walk(block.content))
+  })
+  return messages.some(message => walk(message.content as readonly unknown[]))
 }
 
 /** Display name of the one provider route this adapter serves. */
@@ -273,11 +302,6 @@ function toStreamChunk(ev: SiwcEvent): StreamChunk | undefined {
   }
 }
 
-/**
- * The modalities one catalog row can actually be sent today: the listing's
- * advertised set intersected with what the serializer carries. A silent
- * listing yields text-only as a derived floor, not a provider assertion.
- */
 function isServiceTierError(rawText: string): boolean {
   if (rawText.length === 0) return false
   let parsed: { error?: { param?: unknown; code?: unknown; message?: unknown }; detail?: unknown } | undefined
@@ -352,6 +376,12 @@ function extractUsageWindowSnapshot(headers: Headers | undefined): UsageWindowSn
   }
 }
 
+/**
+ * The modalities one catalog row can actually be sent: the listing's
+ * advertised set intersected with what the serializer carries. Only a row that
+ * discloses `image` is image-capable; a silent listing yields text-only as a
+ * derived floor, not a provider assertion.
+ */
 export function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[] {
   const advertised = row?.inputModalities?.filter(
     (modality): modality is ModelModality => modality === 'text' || modality === 'image')
@@ -372,6 +402,7 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
   private readonly prefixLog?: (record: PrefixCacheRecord) => void
   private readonly prefixTracker?: PrefixCacheTracker
   private readonly retryPolicyConfig?: RetryPolicyConfig
+  private readonly attachmentsSource: () => SiwcImageReader | undefined
   private readonly client: SiwcClient
   public lastUsageWindow?: UsageWindowSnapshot
 
@@ -415,6 +446,7 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     this.prefixLog = options.prefixLog
     this.prefixTracker = options.prefixLog !== undefined ? new PrefixCacheTracker() : undefined
     this.retryPolicyConfig = options.retryPolicy
+    this.attachmentsSource = options.attachments ?? (() => undefined)
     // The host shell wires the REAL store/oauth/dsh-llm mechanisms into the
     // host-free core client by reference (no namesake copies).
     this.client = new SiwcClient({
@@ -452,6 +484,54 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
   /** The resolved request-retry policy the host executes for this route (P3 engine-owned retries). */
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy {
     return resolveRetryPolicy(this.retryPolicyConfig, `siwc.${provider}.retryPolicy`)
+  }
+
+  /**
+   * The request version this route asks the attachment store for: the
+   * normalized image's own dimensions, encoded bytes capped at MAX_IMAGE_BYTES
+   * (the store walks its quality ladder to fit). The token meter reads the
+   * same target, so estimate and wire agree.
+   */
+  override imageRequestTarget(_provider: string, _model: string, image: SiwcImageRef): { width: number; height: number; maxBytes: number } {
+    return siwcImageRequestTarget(image)
+  }
+
+  /**
+   * Read, validate and budget every surface user image for an image-capable
+   * model. Fails before the request is sent: bad media type / bytes / size as
+   * UNSUPPORTED_CONTENT, an unreadable attachment as UNSUPPORTED_CONTENT with
+   * the store's message withheld, and a request over the image budget as
+   * IMAGE_OFFLOAD_REQUIRED naming how many oldest occurrences to offload.
+   * Never logs; no message carries image bytes.
+   */
+  private async prepareImages(options: GenerateOptions): Promise<SerializeImages> {
+    const occurrences = surfaceUserImages(options.messages)
+    const live = occurrences.filter(block => block.offloaded !== true)
+    try {
+      const refs = live.map(block => assertImageRef(block.attachment))
+      const versions = await prepareImageVersions(
+        refs,
+        this.attachmentsSource(),
+        ref => this.imageRequestTarget(options.provider, options.model, ref),
+        options.signal,
+      )
+      const offload = requiredImageOffload(
+        [{ role: 'user', content: occurrences }],
+        { representation: 'base64', maxBytes: MAX_REQUEST_IMAGE_BASE64_BYTES, maxImages: MAX_REQUEST_IMAGES },
+        block => versions.get(String(block.attachment.attachmentId))?.bytes ?? 0,
+      )
+      if (offload > 0) {
+        throw new LlmError(
+          `This request carries more image data than the ChatGPT plan route accepts; ${offload} older image(s) must be offloaded.`,
+          IMAGE_OFFLOAD_REQUIRED_CODE,
+          { offloadImages: offload },
+        )
+      }
+      return versions
+    } catch (err) {
+      if (err instanceof ImageInputError) throw new LlmError(err.message, 'UNSUPPORTED_CONTENT')
+      throw err
+    }
   }
 
   /** An explicit Cordis discovery request rebuilds the current account's index. */
@@ -570,11 +650,27 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       && !(catalogModel?.unsupportedServiceTiers?.includes('priority'))
       ? 'priority'
       : undefined
+    // Image input: only a model whose catalog row discloses image input gets
+    // bytes; every other model keeps the host's text projection, byte-identical
+    // to the text-only route. A request without any image never reaches here.
+    let images: SerializeImages | undefined
+    if (derivedInputModalities(catalogModel).includes('image') && requestHasImage(options.messages)) {
+      try {
+        images = await this.prepareImages(options)
+      } catch (err) {
+        if (options.signal?.aborted) {
+          yield finishAborted()
+          return
+        }
+        throw err
+      }
+    }
     const body = serializeRequest(options, {
       reasoningEffort: effort,
       reasoningSummary: catalogModel?.supportsReasoningSummary,
       replayKey: key,
       ...(tier !== undefined ? { serviceTier: tier } : {}),
+      ...(images !== undefined ? { images } : {}),
     })
     let activeBody = body
     /** Emit one prefix-cache instrument record (diagnostic only; no wire/stream effect).

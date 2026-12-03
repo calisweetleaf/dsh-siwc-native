@@ -6,6 +6,42 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **Image input, gated per model.** A surface image in a user message is now
+  sent as an `input_image` `data:` URL, preceded by the host's
+  `requestImageHandleText`, to any model whose catalog row discloses `image`
+  input (`SERIALIZABLE_INPUT_MODALITIES` is now `['text', 'image']`). Bytes are
+  read from the DSH attachment service (`readImageRequest`, falling back to
+  `readImage`) at the route's `imageRequestTarget` (source dimensions, at most
+  20 MiB encoded). Images ride only in user input items, after the top-level
+  `instructions`, so the cached system prefix is untouched
+  (`src/images.ts`, `src/serialize.ts`, `src/adapter.ts`, `src/index.ts`).
+- **Validation before send:** PNG/JPEG/WEBP/GIF only, checked on the reference
+  and by magic number on the returned bytes; at most 20 MiB per image; at most
+  64 MiB of base64 image data per request, beyond which the request fails with
+  `IMAGE_OFFLOAD_REQUIRED` so DSH offloads the oldest images and retries.
+  Other failures are `UNSUPPORTED_CONTENT`; the attachment store's own error
+  text (which may name a host path) is withheld, and image bytes are never
+  logged or placed in an error message.
+
+### Changed
+
+- Models whose catalog does not disclose image input, offloaded images, files,
+  and attachments inside tool results keep the host's text projection; a
+  request with no image is byte-identical to 2.2.0 (all golden fixtures
+  unchanged).
+- `siwc_discover`: `surfaceImageInput: true`; `textOnlyInput` is `true` only
+  when the known catalog has no image-disclosing model; each
+  `models.items[]` row gains `imageInput`.
+
+### Fixed
+
+- `CONTEXT.md` claimed 2.2.0 reported `textOnlyInput: false` /
+  `surfaceImageInput: true`; 2.2.0 actually reported the opposite. Corrected.
+
 ## 2.2.0 — 2026-12-02
 
 2.2.0 adds Fast service tier (`serviceTier`) with catalog gating and one-shot

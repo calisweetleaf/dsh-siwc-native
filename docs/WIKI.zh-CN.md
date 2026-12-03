@@ -142,7 +142,7 @@ instructions       = 只有开头的系统消息（后面的成为原位 develop
   - 永远 `store: false`、`stream: true`。绝不发送 `max_output_tokens`、`temperature`、`top_p`、`prompt_cache_retention`、`truncation`、`metadata`、`user`。
   - 开头的系统消息成为 `instructions`；后面的成为原位 developer 消息。
   - 推理重放：力度不是 `none` 时请求 `include: ['reasoning.encrypted_content']`；已完成的推理项只在重放键匹配时才在工具调用前重新插入。
-  - **图片与文件输入：** `siwc-core/core/wire/request`（`buildResponsesRequest`）支持在原位携带已解析的显式表面图片 `input_image` `data:` URL（`SiwcInlineImage`），同时拒绝裸图片引用、文件以及工具结果内的附件（`UNSUPPORTED_CONTENT`，`tests/core-image-carriage.test.ts`）。在 DSH 宿主映射器（`src/serialize.ts`）中，`SERIALIZABLE_INPUT_MODALITIES` 当前仍为 `['text']`，附件由宿主映射器投影为占位/句柄文本（`textOnlyImageText` / `fileHandleText`，`tests/unsupported-content.test.ts`）。
+  - **图片与文件输入：** `siwc-core/core/wire/request`（`buildResponsesRequest`）在原位渲染已解析的表面 `input_image` `data:` URL（`SiwcInlineImage`），并拒绝裸图片引用、文件以及工具结果内的附件（`UNSUPPORTED_CONTENT`，`tests/core-image-carriage.test.ts`）。DSH 宿主映射器（`src/serialize.ts`）声明 `SERIALIZABLE_INPUT_MODALITIES = ['text', 'image']`；对目录声明支持 `image` 输入的模型，适配器从宿主附件服务读取每张表面用户图片（`readImageRequest`，回退 `readImage`；`src/images.ts`），按文件头校验 PNG/JPEG/WEBP/GIF，单张上限 20 MiB、单次请求 base64 合计上限 64 MiB（超出 → `IMAGE_OFFLOAD_REQUIRED`），并序列化为宿主句柄文本 + `input_image`。其他模型、已卸载图片、文件与工具结果内附件保持宿主文本（`textOnlyImageText` / `offloadedImageText` / `fileHandleText`；`tests/image-input.test.ts`、`tests/unsupported-content.test.ts`）。
 
 ```ts
 serializeRequest(options, { reasoningEffort: 'high' })
@@ -179,7 +179,7 @@ serializeRequest(options, { reasoningEffort: 'high' })
 - **输入 / 输出：**输入命令或工具参数（`action`、`refresh`、`lang`），输出人类可读文本或结构化 JSON（`plugin`、`auth`、`models`、`capabilities`、`diagnostics`、`summary`）；没有任何命令或工具输出会打印 token。
 - **关键行为：**
   - `login [--no-browser] [--new]`、`doctor`、`discover [--refresh] [--json]`、`status`、`models`、`logout [--purge]`、`help`。
-  - `capabilities` 直接从 `src/serialize.ts` 的 `SERIALIZABLE_INPUT_MODALITIES` 派生 `textOnlyInput` 与 `surfaceImageInput`（在宿主映射器仍将图片投影为文本期间，当前报告 `textOnlyInput: true`、`surfaceImageInput: false`、`fileInput: false`、`toolResultAttachmentInput: false`）。
+  - `capabilities` 由 `SERIALIZABLE_INPUT_MODALITIES` 与模型目录共同派生：`surfaceImageInput: true`；仅当已知目录中没有声明图片输入的模型时 `textOnlyInput: true`；`fileInput: false`、`toolResultAttachmentInput: false`。每个 `models.items[]` 条目带有 `imageInput`。
   - `siwc_discover` 在 `src/index.ts` 中通过 `ctx.inject(['tools'], ...)` 可选注册（保持 `inject = ['llm']` 不变，确保缺少 `tools` 时绝不阻塞插件加载）；只要 `refresh !== true`，`isConcurrencySafe` 即返回 `true`。
   - `src/discover.ts` 不含任何 `@deepseek-ai/*`、`react` 或 `dsh-*` 导入，因此 `tests/architecture.test.ts` 中的 `HOST_ALLOWLIST` 保持不变。
   - 人类可读输出为英文或简体中文（`--lang zh|en`，否则按 `LC_ALL` → `LC_MESSAGES` → `LANG`）；JSON、错误码、模型 slug 和 URL 永远不翻译。
@@ -413,7 +413,7 @@ import { setHasher } from 'siwc-core/hasher'
 | 实时 Ultra 推理 | 未测试 | 原生选择器曾为 GPT-6.1 Terra 显示 Ultra（v0.2.1-rc.3） |
 | `2.1.0` 发布 | 已发布 | 已打 tag `v2.1.0`，已发布到 npm `latest`（`e1b88ea`） |
 | `2.2.0` 发布 | 已准备（发布前门禁） | 工作流 A–E 已完成并本地验证；在 `git push` / `v2.2.0` / `npm publish` 前处于停发门禁 |
-| 图片 / 文件输入 | 核心支持表面图片；宿主投影为文本 | `siwc-core` 已支持把已解析的表面 `SiwcInlineImage` 渲染为 `input_image` `data:` URL，同时拒绝裸引用、文件与工具结果内附件（`UNSUPPORTED_CONTENT`）。宿主 `src/serialize.ts` 当前仍把附件投影为文本（`SERIALIZABLE_INPUT_MODALITIES = ['text']`） |
+| 图片 / 文件输入 | 表面图片按模型生效（未发布）；文件投影为文本 | 用户消息图片仅对目录声明支持 `image` 输入的模型以 `input_image` `data:` URL 发送（PNG/JPEG/WEBP/GIF，单张 20 MiB，单次请求 base64 合计 64 MiB，超出时 `IMAGE_OFFLOAD_REQUIRED`）。文件与工具结果内附件保持文本。尚未在线上 API 实测 |
 | 托管工具 | 不计划 | 在套餐路由上不受支持 |
 
 已知限制：
@@ -426,7 +426,7 @@ import { setHasher } from 'siwc-core/hasher'
 下一步：
 
 - 操作者：批准并执行 `2.2.0` 最终发布（`v2.2.0` tag、npm `latest`、精简后的 `Home.md` + `Home-zh-CN.md` wiki 推送）。
-- 在 `src/serialize.ts` 中填充内联图片字节，让 `siwc-core` 的 `input_image` 携带能力可从宿主触达。
+- 在声明支持图片输入的模型上实跑一次图片请求，确认套餐路由端到端接受 `input_image` `data:` URL。
 - 独立同任务 Codex CLI A/B 缓存对比（可选）。
 
 ## 参与贡献

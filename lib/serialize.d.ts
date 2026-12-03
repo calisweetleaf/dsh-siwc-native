@@ -9,16 +9,21 @@
  * is enforced by the builder; this layer rethrows the builder's `SiwcError` as
  * the host's `LlmError` with the identical code and message.
  *
- * Attachments: this route carries text only, so every image and file occurrence
- * is projected to the host's OWN model-visible text (`textOnlyImageText`,
- * `fileHandleText`) while the IR is built. The projection lives in the mapper's
- * complete block walk rather than the host's surface helpers because it must
- * also enter tool-result content, which `projectImagesForTextModel` does not
- * walk — an image there used to poison every later request. The text is the
- * host's verbatim vocabulary, so the route cannot diverge from the shared image
- * policy, and a session containing an attachment stays sendable. The portable
- * builder still refuses raw image/file IR: it holds no attachment bytes, and
- * that invariant is unchanged.
+ * Attachments: a surface image in a USER message is carried as `input_image`
+ * (a `data:` URL of the request version the adapter read from the host's
+ * attachment service) when — and only when — the adapter passes `images`,
+ * which it does only for a model whose catalog row discloses image input. The
+ * image is preceded by the host's own handle text (`requestImageHandleText`), so
+ * the model can name the attachment. Everything else keeps the text projection:
+ * every image on a text-only route (`textOnlyImageText`), an offloaded image on
+ * an image route (`offloadedImageText`), every file (`fileHandleText`), and any
+ * attachment nested in a tool result, because a function output is a string on
+ * this route. The projection lives in the mapper's complete block walk so it
+ * also enters tool-result content, which `projectImagesForTextModel` does not
+ * walk. With `images` absent the wire bytes are exactly the pre-image-input
+ * bytes (golden fixtures). Images only ever ride in user input items, which
+ * follow the top-level `instructions`, so they never sit before the stable
+ * system prefix. The portable builder still refuses a bare image reference.
  *
  * Prompt caching (0.2.1-rc.5):
  * - `prompt_cache_key` = the harness session id (hashed when longer than
@@ -39,6 +44,7 @@
  */
 import type { GenerateOptions, ModelModality } from '@deepseek-ai/dsh-llm';
 import type { ResponsesRequest } from 'siwc-core/core/wire/request';
+import type { PreparedImage } from './images.ts';
 export { EFFORT_MAP, promptCacheKey, replayKey } from 'siwc-core/core/wire/request';
 export type { ResponsesInputItem, ResponsesRequest } from 'siwc-core/core/wire/request';
 /** Adapter-private replay data for one response (see ReplayEnvelope). */
@@ -55,17 +61,20 @@ export type SiwcReplayBlock = {
     }[];
 } | null;
 /**
- * The input modalities a serialized request can actually carry today.
- * Attachment bytes are not carried yet: image and file occurrences are
- * projected to the host's stable placeholder/handle text, so the adapter's
- * modality declaration is the catalog's advertised set intersected with this
- * one — never a claim the serializer cannot honor.
+ * The input modalities a serialized request can carry. Images ride as
+ * `input_image` data URLs in user messages when the adapter resolved their
+ * bytes; the adapter's modality declaration is the catalog's advertised set
+ * intersected with this one, so only a model that discloses image input is
+ * ever declared image-capable. Files are never carried (handle text only).
  */
 export declare const SERIALIZABLE_INPUT_MODALITIES: readonly ModelModality[];
+/** Image request versions keyed by attachment id, prepared by the adapter for an image-capable model. */
+export type SerializeImages = ReadonlyMap<string, PreparedImage>;
 /**
  * Build one Responses request from a harness request.
  * @param options - the harness request.
- * @param defaults - adapter defaults (reasoning effort when the request names none).
+ * @param defaults - adapter defaults (reasoning effort when the request names none;
+ *   `images` only for an image-capable model — absent, every image is text-projected).
  * @returns the wire body; forbidden fields are absent by construction.
  */
 export declare function serializeRequest(options: GenerateOptions, defaults?: {
@@ -73,4 +82,5 @@ export declare function serializeRequest(options: GenerateOptions, defaults?: {
     reasoningSummary?: boolean;
     replayKey?: string;
     serviceTier?: 'default' | 'priority';
+    images?: SerializeImages;
 }): ResponsesRequest;

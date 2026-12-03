@@ -183,7 +183,7 @@ dsh-chatgpt-siwc help
 
 未完成事项，直说如下：
 
-- **图片和文件输入仍以文本占位符发送。** `siwc-core` 已能把已解析的界面图片作为 `input_image` `data:` URL 发送，但宿主序列化器（`src/serialize.ts`）仍把附件投影为文本，所以这条路径目前从 DSH 还走不到。
+- **图片输入按模型生效；文件仍为文本。** 自未发布的图片输入改动起，用户消息中的图片仅会发给目录声明支持图片输入的模型，作为 `input_image`（`data:` URL，支持 PNG/JPEG/WEBP/GIF，单张不超过 20 MiB，单次请求 base64 合计不超过 64 MiB）；其他模型收到宿主的文本占位符。文件和工具结果内的图片仍以文本发送。尚未在线上 API 实测。
 - **Fast 档尚未被证实生效。** 实时 `priority` 探针返回 HTTP `200`，但 `response.created` 报告 `service_tier: 'auto'`，`response.completed` 报告 `service_tier: 'default'`。请求本身发送正确；套餐是否真正采用了它尚未确认。
 - **Ultra 实际推理尚未测试。** 对于声明支持 Ultra 的模型，它会出现在选择器中。
 - **尚无 Codex CLI A/B。** 与 Codex CLI 的同任务缓存对比尚未进行。

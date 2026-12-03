@@ -181,7 +181,7 @@ Working: SIWC sign-in, merge-per-slug model discovery with offline fallback to t
 
 Open items, stated plainly:
 
-- **Image and file input still go out as text placeholders.** `siwc-core` can carry resolved surface images as `input_image` `data:` URLs, but the host serializer (`src/serialize.ts`) still projects attachments to text, so that path is not reachable from DSH yet.
+- **Image input is per model; files are text.** Since the Unreleased image-input change, a user-message image is sent as `input_image` (`data:` URL, PNG/JPEG/WEBP/GIF, at most 20 MiB per image and 64 MiB of base64 per request) only to a model whose catalog discloses image input; other models get the host's text placeholder. Files and images inside tool results still go out as text. Not yet exercised against the live API.
 - **The Fast tier is not yet proven to apply.** The live `priority` probe returned HTTP `200`, but `response.created` reported `service_tier: 'auto'` and `response.completed` reported `service_tier: 'default'`. The request is sent correctly; whether the plan honours it is unconfirmed.
 - **Live Ultra inference is not tested.** Ultra appears in the picker for models that advertise it.
 - **No Codex CLI A/B yet.** A same-task cache comparison against the Codex CLI has not been run.

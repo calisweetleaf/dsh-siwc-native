@@ -6,6 +6,35 @@
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)；版本遵循
 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## 未发布
+
+### 新增
+
+- **按模型门控的图片输入。** 用户消息中的表面图片现在会以 `input_image`
+  `data:` URL 发送（前置宿主的 `requestImageHandleText`），前提是该模型的目录条目
+  声明支持 `image` 输入（`SERIALIZABLE_INPUT_MODALITIES` 现为 `['text', 'image']`）。
+  图片字节按本路由的 `imageRequestTarget`（保持源尺寸，编码后不超过 20 MiB）从 DSH
+  附件服务读取（`readImageRequest`，回退 `readImage`）。图片只出现在用户输入项中、
+  位于顶层 `instructions` 之后，因此缓存的系统前缀不受影响
+  （`src/images.ts`、`src/serialize.ts`、`src/adapter.ts`、`src/index.ts`）。
+- **发送前校验：** 仅支持 PNG/JPEG/WEBP/GIF，同时校验引用声明与返回字节的文件头；
+  单张不超过 20 MiB；单次请求图片 base64 合计不超过 64 MiB，超出时以
+  `IMAGE_OFFLOAD_REQUIRED` 失败，由 DSH 卸载最早的图片后重试。其他失败为
+  `UNSUPPORTED_CONTENT`；附件存储自身的错误文本（可能包含宿主路径）不会透出，
+  图片字节从不写入日志或错误信息。
+
+### 变更
+
+- 目录未声明图片输入的模型、已卸载的图片、文件以及工具结果内的附件，仍使用宿主的
+  文本投影；不含图片的请求与 2.2.0 逐字节一致（全部黄金样例不变）。
+- `siwc_discover`：`surfaceImageInput: true`；仅当已知目录中没有声明图片输入的模型时
+  `textOnlyInput` 为 `true`；每个 `models.items[]` 条目新增 `imageInput`。
+
+### 修复
+
+- `CONTEXT.md` 曾称 2.2.0 报告 `textOnlyInput: false` / `surfaceImageInput: true`；
+  2.2.0 实际报告的恰好相反。已更正。
+
 ## 2.2.0 — 2026-12-02
 
 2.2.0 新增带目录门控和单次 `400` 回退的快速服务层级（`serviceTier`）、

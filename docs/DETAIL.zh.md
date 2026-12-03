@@ -12,4 +12,4 @@
 
 如果登录中断，卡片会显示停在哪一步。`dsh-chatgpt-siwc doctor` 与 `dsh-chatgpt-siwc discover` 会输出不含令牌的诊断报告（当 DSH 挂载了 `tools` 服务时，`siwc_discover` 工具也提供相同的不含令牌状态与模型目录）。
 
-实时 DSH 会话实测提示缓存命中率达到 **97–98%**（10,353,568 tokens 时为 98%；17,641,483 tokens 时为 97%），在会话中途切换 `serviceTier` 或模型会在切换轮落在冷缓存上。在线上协议层，`siwc-core` 已支持携带已解析的显式表面图片 `input_image` `data:` URL，而宿主序列化器当前仍将附件投影为文本；文件与工具结果内附件仍会被拒绝。实时 Ultra 推理尚未测试。与 OpenAI 或 DeepSeek 无隶属或背书关系。
+实时 DSH 会话实测提示缓存命中率达到 **97–98%**（10,353,568 tokens 时为 98%；17,641,483 tokens 时为 97%），在会话中途切换 `serviceTier` 或模型会在切换轮落在冷缓存上。用户消息中的表面图片会以 `input_image` `data:` URL 发给目录声明支持图片输入的模型（否则为文本占位符）；文件与工具结果内附件仍投影为文本。实时 Ultra 推理尚未测试。与 OpenAI 或 DeepSeek 无隶属或背书关系。

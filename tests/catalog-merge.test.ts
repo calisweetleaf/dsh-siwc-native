@@ -223,7 +223,7 @@ describe('merge-per-slug across all 3 catalog write paths (D2)', () => {
     const report = await discoverSiwc({ store, refresh: true })
     expect(report.models.source).toBe('live')
     expect(report.models.items).toEqual([
-      { slug: 'gpt-rich', displayName: 'GPT Rich', contextWindow: 272000, efforts: ['low', 'high'] },
+      { slug: 'gpt-rich', displayName: 'GPT Rich', contextWindow: 272000, efforts: ['low', 'high'], imageInput: true },
     ])
     const persisted = (await store.active())!.models!
     expect(persisted.find(m => m.slug === 'gpt-rich')?.unsupportedServiceTiers).toEqual(['priority'])

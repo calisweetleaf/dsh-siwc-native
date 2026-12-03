@@ -37,6 +37,8 @@ export interface SiwcDiscoveryModelItem {
   displayName: string
   contextWindow: number | null
   efforts: string[]
+  /** True when this model's catalog row discloses image input and requests carry its images as `input_image`. */
+  imageInput: boolean
 }
 
 /** Complete, token-free discovery report for `dsh-chatgpt-siwc`. */
@@ -251,8 +253,9 @@ export const SIWC_DISCOVERY_OUTPUT_SCHEMA: SiwcJsonSchemaNode = {
               displayName: { type: 'string' },
               contextWindow: nullableNumberSchema(),
               efforts: { type: 'array', items: { type: 'string' } },
+              imageInput: { type: 'boolean' },
             },
-            required: ['slug', 'displayName', 'contextWindow', 'efforts'],
+            required: ['slug', 'displayName', 'contextWindow', 'efforts', 'imageInput'],
             additionalProperties: false,
           },
         },
@@ -334,7 +337,15 @@ function toModelItem(model: CatalogModel): SiwcDiscoveryModelItem {
       ? model.contextWindow
       : null,
     efforts: Array.isArray(model.reasoningEfforts) ? [...model.reasoningEfforts] : [],
+    imageInput: modelCarriesImages(model),
   }
+}
+
+/** Same rule as the adapter's derived modalities: disclosed by the catalog AND carried by the serializer. */
+function modelCarriesImages(model: CatalogModel): boolean {
+  return SERIALIZABLE_INPUT_MODALITIES.includes('image')
+    && Array.isArray(model.inputModalities)
+    && model.inputModalities.includes('image')
 }
 
 function isoFromEpochMs(value: number | undefined): string | null {
@@ -562,8 +573,14 @@ export async function discoverSiwc(options: SiwcDiscoveryOptions = {}): Promise<
       sessionAffinityHeader: 'session-id',
       systemPromptUpdate: 'in-history',
       encryptedReasoningReplay: true,
-      // Derived from what the serializer can actually carry, never a static claim.
-      textOnlyInput: !SERIALIZABLE_INPUT_MODALITIES.includes('image'),
+      // Derived from what the serializer carries and what the catalog discloses,
+      // never a static claim. surfaceImageInput: user-message images are sent
+      // as input_image for models whose row discloses image input (see
+      // models.items[].imageInput). textOnlyInput: true only when nothing can
+      // carry an image — the serializer cannot, or the known catalog has no
+      // image-disclosing model. An unknown catalog is not claimed text-only.
+      textOnlyInput: !SERIALIZABLE_INPUT_MODALITIES.includes('image')
+        || (modelItems.length > 0 && !modelItems.some(item => item.imageInput)),
       surfaceImageInput: SERIALIZABLE_INPUT_MODALITIES.includes('image'),
       fileInput: false,
       toolResultAttachmentInput: false,
