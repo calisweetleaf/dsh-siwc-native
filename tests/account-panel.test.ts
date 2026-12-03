@@ -86,3 +86,78 @@ describe('local spend meter panel', () => {
     }
   })
 })
+
+
+describe('v2.2.0 panel telemetry, catalog table, and refreshCatalog (D7)', () => {
+  it('renders Cache Hit %, Cached Catalog table + Refresh Catalog button, and passive usage window only when present', () => {
+    const usage = { requests: 3, inputTokens: 120, cacheReadTokens: 40, outputTokens: 60, reasoningTokens: 10, since: '2026-12-02T00:00:00.000Z', lastAt: '2026-12-02T01:00:00.000Z' }
+    const catalog = [
+      { slug: 'gpt-6.2', displayName: 'GPT 6.2', contextWindow: 272000, maxContextWindow: 872000, efforts: ['low', 'high'], fastAvailable: true, visibility: 'list' },
+    ]
+    const usageWindow = {
+      capturedAt: '2026-12-02T01:00:00.000Z',
+      primary: { usedPercent: 40, windowMinutes: 300, resetAfterSeconds: 600 },
+      headers: { 'x-codex-primary-used-percent': '40' },
+    }
+    const refreshCatalog = vi.fn()
+    for (const dictionary of [cardEn, cardZh]) {
+      const t = (key: string, params?: Record<string, unknown>) => {
+        let msg = String(dictionary[key as keyof typeof dictionary] ?? key)
+        if (params) for (const [k, v] of Object.entries(params)) msg = msg.replaceAll(`{${k}}`, String(v))
+        return msg
+      }
+      const withAll = SiwcAccountPanel({
+        t,
+        state: {
+          busy: false,
+          loading: false,
+          confirmSignOut: false,
+          status: { signedIn: true, account: { clientId: 'oaiapp_test', scopes: [], planGranted: true, usage, catalog, catalogUpdatedAt: '2026-12-02T01:00:00.000Z', usageWindow } },
+        },
+        face: { refreshCatalog } as never,
+      })
+      const children = withAll.props.children as Array<{ props?: { className?: string; children?: unknown } } | null>
+      const meter = children.find(child => child?.props?.className === 'siwc-account-usage')
+      expect(JSON.stringify(meter)).toContain('25%')
+      const catEl = children.find(child => child?.props?.className === 'siwc-catalog')
+      expect(catEl).toBeDefined()
+      expect(JSON.stringify(catEl)).toContain('gpt-6.2')
+      expect(JSON.stringify(catEl)).toContain(dictionary.catalogFastBadge)
+      const winEl = children.find(child => (child as { type?: { name?: string }; props?: { window?: unknown } } | null)?.props?.window !== undefined)
+      expect(winEl).toBeDefined()
+
+      const withoutWin = SiwcAccountPanel({
+        t,
+        state: {
+          busy: false,
+          loading: false,
+          confirmSignOut: false,
+          status: { signedIn: true, account: { clientId: 'oaiapp_test', scopes: [], planGranted: true, usage, catalog, usageWindow: null } },
+        },
+        face: { refreshCatalog } as never,
+      })
+      const childrenNoWin = withoutWin.props.children as Array<{ props?: { window?: unknown } } | null>
+      expect(childrenNoWin.some(child => child?.props?.window !== undefined)).toBe(false)
+    }
+  })
+
+  it('client SiwcAccountController.refreshCatalog() calls remote.refreshCatalog and updates status', async () => {
+    const f = fixture({ signedIn: true, account: { clientId: 'oaiapp_test', scopes: [], planGranted: true } })
+    const refreshedStatus = {
+      signedIn: true,
+      account: {
+        clientId: 'oaiapp_test',
+        scopes: ['chatgpt.tokens.use.direct'],
+        planGranted: true,
+        catalog: [{ slug: 'gpt-fresh', displayName: 'GPT Fresh', efforts: ['high'], fastAvailable: true }],
+      },
+    }
+    ;(f.remote as Record<string, unknown>).refreshCatalog = vi.fn(async () => ({ ok: true, value: refreshedStatus }))
+    await tick()
+    f.controller.inject().refreshCatalog()
+    await vi.waitFor(() => {
+      expect(f.controller.inject().hooks.siwcAccount.getSnapshot().status).toEqual(refreshedStatus)
+    })
+    await f.controller.dispose()
+  })
+})

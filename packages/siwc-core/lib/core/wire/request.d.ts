@@ -75,6 +75,7 @@ export interface ResponsesRequest {
     };
     include?: ['reasoning.encrypted_content'];
     prompt_cache_key?: string;
+    service_tier?: 'priority';
     store: false;
     stream: true;
 }

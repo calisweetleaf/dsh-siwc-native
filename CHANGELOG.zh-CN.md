@@ -6,9 +6,97 @@
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)；版本遵循
 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
-## 2.1.0 — 2026-12-02
+## 2.2.0 — 2026-12-02
 
-2.1.0 是第一个从 `0.2.1-rc.5` 引擎线构建的正式发布版本。npm 上的 `2.0.x`
+2.2.0 新增带目录门控和单次 `400` 回退的快速服务层级（`serviceTier`）、
+跨全部三个写入路径共享的按 slug 合并目录持久化、全局 `contextBudget` 与单模型
+`modelOverrides` 钳位、`includeHiddenModels` 与工具模型排除、被动用量窗口
+响应头采集、设置卡片目录与遥测面板、实时 DSH 会话提示缓存实测（**97–98%**）、
+工作流 C 实时 `priority`/切换探针，以及精简后的双语 GitHub Wiki。
+
+### 线上协议与核心（`siwc-core`）
+
+- **速度层级（`serviceTier`）：** `SiwcRequest.serviceTier`（`'priority'`）
+  仅在显式请求且符合条件时于 `buildResponsesRequest` 中发出
+  `service_tier: 'priority'`；`'default'` 完全省略 `service_tier`，相对 `2.1.0`
+  保持零字节线上协议差异（`packages/siwc-core/src/core/ir.ts`、
+  `packages/siwc-core/src/core/wire/request.ts`、`src/serialize.ts`）。
+- **共享目录合并与预算辅助（`siwc-core/catalog`）：** 提供
+  `mergeCatalogModels`、`filterVisibleCatalogModels`、
+  `resolveEffectiveContextWindow` 与 `UTILITY_MODEL_SLUGS`
+  （`packages/siwc-core/src/catalog.ts`、`packages/siwc-core/package.json`）。
+  瘦 `data[]` 响应按 `slug` 合并到已有行而不抹掉能力字段，且本地
+  `unsupportedServiceTiers` 跨刷新保留。已接入全部三个目录写入路径：
+  `SiwcClient.rebuildCatalog()`、`dsh-chatgpt-siwc models` 与 `refreshDirect()`。
+- **安全 RPC 投影（`SafeCatalogModel` / `toSafeCatalogModel`）：** 在账户会话
+  边界剥离 `CatalogModel.raw` 与 `base_instructions`
+  （`packages/siwc-core/src/account-types.ts`、
+  `packages/siwc-core/src/core/account/session.ts`）。
+
+### 适配器、配置与发现
+
+- **目录门控与单次 `400 service_tier` 回退：** `src/adapter.ts` 仅在配置为
+  `'priority'`、模型 `CatalogModel.serviceTiers` 声明支持且未记入
+  `unsupportedServiceTiers` 时才发送 `service_tier: 'priority'`。遇到点名
+  `service_tier` 的 HTTP `400`（明确排在 `401` 刷新重试之后）时，排空响应体、
+  将该 slug 的 `'priority'` 持久化到 `unsupportedServiceTiers`、移除
+  `service_tier` 并重试一次（`src/adapter.ts`）。
+- **上下文预算与钳位：** 在 `PluginConfig`、`Config`、`resolveConfig()` 与
+  `validateConfig()` 中新增 `serviceTier`、`contextBudget` 与
+  `includeHiddenModels`。优先级为 `modelOverrides[slug].contextWindow` >
+  `contextBudget` > 目录 `contextWindow`，始终钳位至 `<= catalog.contextWindow`。
+  `maxContextWindow` 仅作目录事实记录，绝不暴露到选择器（`src/index.ts`、
+  `src/adapter.ts`、`packages/siwc-core/src/core/engine/client.ts`）。
+- **隐藏模型与离线发现回退：** `fetchModels()`（`src/oauth.ts`）保留非
+  `list` 行及 `visibility`（仅丢弃 `supported_in_api === false`），同时解析
+  `description`、按力度 `effortDescriptions`、`maxContextWindow` 与
+  `serviceTiers`。读取时 `filterVisibleCatalogModels` 默认隐藏
+  `visibility: 'hide'` 模型，并保持排除 `codex-auto-review` / `gpt-reserve`
+  （除非列入 `modelOverrides`）。`registerModelDiscovery` 在网络错误或超时时
+  回退至 `adapter.cachedDiscoveryModels()`（`src/index.ts`）。
+- **被动用量窗口响应头采集：** 从 `/v1/responses` 响应中采集白名单内的非机密
+  `x-codex-primary-*`、`x-codex-secondary-*` 与 `x-ratelimit-*` 响应头到
+  `lastUsageWindow` 与 `AccountsStore.recordUsageWindow()`（`src/adapter.ts`、
+  `src/store.ts`）。
+- **`discover.ts` 能力标志修正：** 直接从 `src/serialize.ts` 的
+  `SERIALIZABLE_INPUT_MODALITIES` 派生 `textOnlyInput` 与 `surfaceImageInput`
+  （当前为 `textOnlyInput: true`、`surfaceImageInput: false`、`fileInput: false`、
+  `toolResultAttachmentInput: false`），并应用读取时可见性过滤（`src/discover.ts`）。
+
+### 设置卡片与账户 RPC
+
+- **账户 RPC（`@Remote refreshCatalog()` 与安全状态）：**
+  `SiwcAccountController`（`src/account-controller.ts`）与严格 `zod`
+  客户端编解码器（`src/client/account-remote.ts`）投影 `SafeCatalogModel[]`、
+  `catalogUpdatedAt` 与 `usageWindow`，并暴露带 HTTP `304` 与空目录保护的
+  `refreshCatalog()`。
+- **设置卡片（`src/client/`）：** `SiwcConfigForm` 新增 `serviceTier`
+  （附带快速模式 2 倍消耗提示）、`contextBudget`、`includeHiddenModels` 与
+  带校验的 `modelOverrides` JSON 编辑器；`SiwcAccountPanel` 新增**缓存命中率 %**、
+  账户级**缓存模型目录**表与**刷新目录**按钮，以及条件渲染的**观测到的用量窗口**
+  面板（`null` 时隐藏）。
+
+### 实时实测与文档
+
+- **实时 DSH 会话提示缓存实测：** `10,353,568` tokens 时为 **98%**，
+  `17,641,483` tokens 时为 **97%**（`17,071,616` 命中缓存，`491,419` 未命中）；
+  同任务 Codex CLI A/B 对比另行独立进行（`docs/WIKI.zh-CN.md`、
+  `README.zh-CN.md`、`docs/DETAIL.zh.md`）。
+- **工作流 C 实时探针（`scripts/probe-v220.mjs`，不随包发布）：** 对
+  `gpt-6.2-astra` 的单轮 `service_tier: 'priority'` 探针返回 HTTP `200`
+  （`1,391 ms`，`response.created` 为 `auto`，`response.completed` 为
+  `default`，带 `x-codex-safety-buffering-enabled: true`、
+  `x-codex-safety-buffering-faster-model: gpt-6-luna`）；四轮会话中途切换探针
+  确认 Turn 2 达到 `52.32%` 热命中（`2,176 / 4,159` tokens），并在切换
+  `serviceTier`（Turn 3）或模型（Turn 4）时落在冷缓存（`0` 命中）。
+- **Wiki 精简与双语同步：** 通过 `scripts/sync-wiki.mjs` 将
+  `dsh-siwc-native.wiki` 精简为 `Home.md` + `Home-zh-CN.md`（删除 12 个旧页面并
+  重写相对链接），刷新 `docs/WIKI.zh-CN.md` 中的 `source_sha256`，并在
+  `tests/release-artifact.test.ts` 中加入 `CHANGELOG.zh-CN.md`。
+
+## 2.1.0 — 2026-12-02（已发布：`v2.1.0`，npm `latest`）
+
+2.1.0 是基于 `0.2.1-rc.5` 引擎线构建并已发布的基线版本（`v2.1.0` tag，npm `latest`）。npm 上的 `2.0.x`
 版本以 2.0 标签发布了 rc.5 的*源码*；下面的引擎工作（35 个补丁）从未发布过。
 本版本把那棵完成的树移植到 `main`，把不含宿主的引擎提取为捆绑的 `siwc-core`
 包，并补上 2.0.0 中曾被 2.0.2 回退的那一项可靠性行为。

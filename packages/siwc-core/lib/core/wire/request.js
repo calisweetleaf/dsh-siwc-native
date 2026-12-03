@@ -167,6 +167,7 @@ export function buildResponsesRequest(req) {
         ...(effort !== undefined ? { reasoning: effort === 'none' || req.reasoningSummary === false ? { effort } : { effort, summary: 'auto' } } : {}),
         ...(effort !== undefined && effort !== 'none' ? { include: ['reasoning.encrypted_content'] } : {}),
         ...(req.sessionId !== undefined && req.sessionId.length > 0 ? { prompt_cache_key: promptCacheKey(req.sessionId) } : {}),
+        ...(req.serviceTier === 'priority' ? { service_tier: 'priority' } : {}),
         store: false,
         stream: true,
     };

@@ -59,6 +59,9 @@ export interface SiwcDiscoveryReport {
         systemPromptUpdate: string;
         encryptedReasoningReplay: boolean;
         textOnlyInput: boolean;
+        surfaceImageInput: boolean;
+        fileInput: boolean;
+        toolResultAttachmentInput: boolean;
     };
     diagnostics: {
         lockHeld: boolean;
@@ -80,6 +83,8 @@ export interface SiwcDiscoveryOptions {
     adapter?: SiwcCatalogRefresher;
     action?: SiwcDiscoveryAction;
     refresh?: boolean;
+    includeHiddenModels?: boolean;
+    modelOverrides?: Readonly<Record<string, unknown>>;
     lang?: Locale;
     signal?: AbortSignal;
 }

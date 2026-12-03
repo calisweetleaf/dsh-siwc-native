@@ -15,6 +15,7 @@ export interface SiwcSessionHost {
     isSignedIn: (account: AccountRecord | undefined) => account is AccountRecord;
     planGranted: (account: AccountRecord | undefined) => boolean;
     doctorReport: (store: SiwcAccountsStore) => Promise<Record<string, unknown>>;
+    refreshCatalog?: () => Promise<void>;
 }
 export declare class SiwcAccountSession {
     private readonly host;
@@ -22,6 +23,7 @@ export declare class SiwcAccountSession {
     private signingOut;
     constructor(host: SiwcSessionHost);
     getStatus(): Promise<SiwcAccountStatus>;
+    refreshCatalog(): Promise<SiwcAccountStatus>;
     startSignIn(clientId?: string): Promise<SiwcSignInStart>;
     cancelSignIn(attemptId: string): Promise<SiwcAccountStatus>;
     signOut(): Promise<SiwcSignOutResult>;

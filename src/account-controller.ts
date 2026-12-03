@@ -12,16 +12,19 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { LoginOptions, LoginResult } from './oauth.ts'
-import { login, logout } from './oauth.ts'
+import { ensureAccessToken, fetchModels, login, logout, modelCatalogEndpoint } from './oauth.ts'
 import type { SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from 'siwc-core/account-types'
+import { mergeCatalogModels } from 'siwc-core/catalog'
 import { doctorReport } from './doctor.ts'
 import { AccountsStore, isSignedIn, planGranted } from './store.ts'
-import type { SiwcAccountsStore } from './store.ts'
+import type { CatalogModel, SiwcAccountsStore } from './store.ts'
 import { SiwcAccountSession } from 'siwc-core/core/account/session'
 
 export interface SiwcAccountControllerOptions {
   store: () => AccountsStore
   agentNameHint: () => string
+  apiBaseUrl?: () => string | undefined
+  refreshCatalog?: () => Promise<CatalogModel[]>
   auth?: { login: (options: LoginOptions) => Promise<LoginResult>; logout: (store: SiwcAccountsStore) => Promise<SiwcSignOutResult> }
 }
 
@@ -39,12 +42,39 @@ export class SiwcAccountController extends TypertRemoteService {
       isSignedIn,
       planGranted,
       doctorReport,
+      refreshCatalog: async () => {
+        const store = options.store()
+        const { account, accessToken } = await ensureAccessToken(store)
+        const base = options.apiBaseUrl?.()
+        const endpoint = modelCatalogEndpoint(base)
+        if (options.refreshCatalog !== undefined) {
+          const models = await options.refreshCatalog()
+          if (models.length === 0 && (account.models?.length ?? 0) > 0) return
+          const merged = mergeCatalogModels(account.models, models)
+          await store.saveModels(account, endpoint, merged)
+          return
+        }
+        const fetched = await fetchModels(accessToken, { apiBaseUrl: base, etag: account.modelsEtag })
+        if (fetched.notModified) {
+          const lastGood = account.models ?? []
+          await store.saveModels(account, endpoint, lastGood, { etag: fetched.etag })
+          return
+        }
+        if (fetched.models.length === 0 && (account.models?.length ?? 0) > 0) return
+        const merged = mergeCatalogModels(account.models, fetched.models)
+        await store.saveModels(account, endpoint, merged, { etag: fetched.etag })
+      },
     })
   }
 
   @Remote
   async getStatus(): Promise<SiwcAccountStatus> {
     return this.session.getStatus()
+  }
+
+  @Remote
+  async refreshCatalog(): Promise<SiwcAccountStatus> {
+    return this.session.refreshCatalog()
   }
 
   @Remote

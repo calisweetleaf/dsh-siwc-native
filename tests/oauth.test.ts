@@ -664,23 +664,79 @@ describe('fetchModels', () => {
     await expect(fetchModels('at-1', { fetchFn: async () => jsonResponse({ unexpected: [] }) })).rejects.toMatchObject({ code: 'INVALID_MODEL_CATALOG' })
   })
 
-  it('maps the plan-token catalog, keeping only listed models', async () => {
+  it('maps the plan-token catalog, retaining non-list visibility rows while dropping supported_in_api:false', async () => {
     const requests: string[] = []
     const fetchFn: typeof fetch = async (input) => {
       requests.push(String(input))
       return jsonResponse({
         models: [
           { slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' },
-          { slug: 'hidden-model', visibility: 'private' },
+          { slug: 'hidden-model', visibility: 'hide' },
+          { slug: 'private-model', visibility: 'private' },
+          { slug: 'disabled-model', visibility: 'list', supported_in_api: false },
         ],
       })
     }
     await expect(fetchModels('at-1', { apiBaseUrl: 'http://127.0.0.1:8787/v1', fetchFn })).resolves.toEqual({
-      models: [{ slug: 'gpt-test', displayName: 'GPT Test', raw: { slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' } }],
+      models: [
+        { slug: 'gpt-test', displayName: 'GPT Test', visibility: 'list', raw: { slug: 'gpt-test', display_name: 'GPT Test', visibility: 'list' } },
+        { slug: 'hidden-model', displayName: 'hidden-model', visibility: 'hide', raw: { slug: 'hidden-model', visibility: 'hide' } },
+        { slug: 'private-model', displayName: 'private-model', visibility: 'private', raw: { slug: 'private-model', visibility: 'private' } },
+      ],
       etag: undefined,
       notModified: false,
     })
     expect(requests).toEqual(['http://127.0.0.1:8787/v1/models'])
+  })
+
+  it('parses description, effortDescriptions, maxContextWindow, and serviceTiers onto CatalogModel', async () => {
+    const fetchFn: typeof fetch = async () => jsonResponse({
+      models: [
+        {
+          slug: 'gpt-fast',
+          display_name: 'GPT Fast',
+          visibility: 'list',
+          description: '  Fast flagship model  ',
+          context_window: 272000,
+          max_context_window: 872000,
+          supported_reasoning_levels: [
+            { effort: 'low', description: 'Quick answers' },
+            { effort: 'high', description: 'Deep reasoning' },
+            { effort: 'unknown_effort', description: 'Ignored' },
+          ],
+          service_tiers: [
+            { id: 'priority', name: 'Fast', description: '2x speed' },
+            'flex',
+            { id: '' },
+          ],
+        },
+        {
+          slug: 'plain-tiers',
+          visibility: 'list',
+          max_context_window: -5,
+          service_tiers: [],
+        },
+      ],
+    })
+    const { models } = await fetchModels('at-1', { fetchFn })
+    expect(models).toHaveLength(2)
+    expect(models[0]).toMatchObject({
+      slug: 'gpt-fast',
+      displayName: 'GPT Fast',
+      visibility: 'list',
+      description: 'Fast flagship model',
+      contextWindow: 272000,
+      maxContextWindow: 872000,
+      reasoningEfforts: ['low', 'high'],
+      effortDescriptions: { low: 'Quick answers', high: 'Deep reasoning' },
+      serviceTiers: [
+        { id: 'priority', name: 'Fast', description: '2x speed' },
+        { id: 'flex' },
+      ],
+    })
+    expect(models[1]!.maxContextWindow).toBeUndefined()
+    expect(models[1]!.serviceTiers).toBeUndefined()
+    expect(models[1]!.effortDescriptions).toBeUndefined()
   })
 
   it('revalidates with If-None-Match and reports a 304 as not modified', async () => {

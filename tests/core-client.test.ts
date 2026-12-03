@@ -166,18 +166,36 @@ describe('SiwcClient.cachedCatalog', () => {
 })
 
 describe('SiwcClient.resolveModelData precedence', () => {
-  it('catalog fact wins over override; override fills silence; efforts filtered to vocabulary', async () => {
-    const store = fakeStore(account({ models: [row('terra', { contextWindow: 272000, reasoningEfforts: ['low', 'ultra'] }), row('luna')] }))
-    const c = client(store, {}, { modelOverrides: () => ({ terra: { contextWindow: 999, efforts: ['mega', 'high'] }, luna: { contextWindow: 128000, efforts: ['minimal'] } }) })
+  it('precedence modelOverrides > contextBudget > catalog, clamped <= catalog.contextWindow; maxContextWindow never exposed', async () => {
+    const store = fakeStore(account({
+      models: [
+        row('terra', { contextWindow: 272000, maxContextWindow: 872000, reasoningEfforts: ['low', 'ultra'] }),
+        row('nova', { contextWindow: 272000, maxContextWindow: 872000 }),
+        row('atlas', { contextWindow: 500000 }),
+        row('luna'),
+      ],
+    }))
+    const c = client(store, {}, {
+      contextBudget: () => 400000,
+      modelOverrides: () => ({
+        terra: { contextWindow: 999, efforts: ['mega', 'high'] },
+        nova: { contextWindow: 500000 },
+        luna: { contextWindow: 128000, efforts: ['minimal'] },
+      }),
+    })
     const terra = await c.resolveModelData('terra')
-    expect(terra.contextWindow).toBe(272000)
+    expect(terra.contextWindow).toBe(999)
     expect(terra.levels).toEqual(['low', 'ultra'])
+    const nova = await c.resolveModelData('nova')
+    expect(nova.contextWindow).toBe(272000)
+    const atlas = await c.resolveModelData('atlas')
+    expect(atlas.contextWindow).toBe(400000)
     const luna = await c.resolveModelData('luna')
     expect(luna.contextWindow).toBe(128000)
     expect(luna.levels).toEqual(['minimal'])
     const unknown = await c.resolveModelData('nope')
     expect(unknown.row).toBeUndefined()
-    expect(unknown.contextWindow).toBeUndefined()
+    expect(unknown.contextWindow).toBe(400000)
     expect(unknown.levels).toEqual([])
   })
   it('ignores a malformed override window (0)', async () => {
@@ -228,5 +246,67 @@ describe('SiwcClient.authenticate', () => {
     expect((ensureAccessToken.mock.calls[0][1] as { overrides: { fetchFn: unknown } }).overrides.fetchFn).toBe(fetch)
     await c.authenticate({ forceRefresh: true })
     expect((ensureAccessToken.mock.calls[1][1] as { forceRefresh?: boolean }).forceRefresh).toBe(true)
+  })
+})
+
+
+describe('SiwcClient.listModels visibility & utility-slug filter + rebuildCatalog merge', () => {
+  it('excludes visibility:hide by default and filters utility slugs unless explicitly overridden', async () => {
+    const store = fakeStore(account({
+      modelsFetchedAt: Date.now(),
+      models: [
+        row('gpt-listed', { visibility: 'list' }),
+        row('gpt-hidden', { visibility: 'hide' }),
+        row('codex-auto-review', { visibility: 'hide' }),
+        row('gpt-reserve', { visibility: 'hide' }),
+        row('gpt-private', { visibility: 'private' }),
+      ],
+    }))
+    const defaultClient = client(store)
+    expect((await defaultClient.listModels()).map(m => m.slug)).toEqual(['gpt-listed'])
+
+    const withHidden = client(store, {}, { includeHiddenModels: () => true })
+    expect((await withHidden.listModels()).map(m => m.slug)).toEqual(['gpt-listed', 'gpt-hidden'])
+
+    const withOverride = client(store, {}, {
+      includeHiddenModels: () => true,
+      modelOverrides: () => ({ 'gpt-reserve': { contextWindow: 64000 } }),
+    })
+    expect((await withOverride.listModels()).map(m => m.slug)).toEqual(['gpt-listed', 'gpt-hidden', 'gpt-reserve'])
+  })
+
+  it('rebuildCatalog merges thin incoming rows onto prior capabilities and unsupportedServiceTiers', async () => {
+    const store = fakeStore(account({
+      models: [
+        row('gpt-rich', {
+          displayName: 'GPT Rich',
+          contextWindow: 272000,
+          maxContextWindow: 872000,
+          inputModalities: ['text', 'image'],
+          reasoningEfforts: ['low', 'high'],
+          serviceTiers: [{ id: 'priority', name: 'Fast' }],
+          unsupportedServiceTiers: ['priority'],
+          visibility: 'list',
+        }),
+      ],
+    }))
+    const c = client(store, {
+      fetchModels: async () => ({
+        models: [{ slug: 'gpt-rich', displayName: 'gpt-rich', raw: { id: 'gpt-rich' } }],
+        notModified: false,
+      }),
+    })
+    const refreshed = await c.refreshModels()
+    expect(refreshed[0]).toMatchObject({
+      slug: 'gpt-rich',
+      displayName: 'GPT Rich',
+      contextWindow: 272000,
+      maxContextWindow: 872000,
+      inputModalities: ['text', 'image'],
+      reasoningEfforts: ['low', 'high'],
+      serviceTiers: [{ id: 'priority', name: 'Fast' }],
+      unsupportedServiceTiers: ['priority'],
+      visibility: 'list',
+    })
   })
 })

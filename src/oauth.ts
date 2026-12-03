@@ -55,7 +55,7 @@ import { verifyIdToken } from './jwt.ts'
 import { errorPage, pageLocale, successPage, waitingPage } from './pages.ts'
 import type { Locale } from 'siwc-core/i18n'
 import { applyTokens, clearTokenFields, isSignedIn, planGranted } from './store.ts'
-import type { AccountRecord, CatalogModel, TokenSet, SiwcAccountsStore } from './store.ts'
+import type { AccountRecord, CatalogModel, CatalogServiceTier, TokenSet, SiwcAccountsStore } from './store.ts'
 import type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types'
 
 let discoveryCache: { endpoints: SiwcEndpoints; fetchedAt: number } | undefined
@@ -788,7 +788,7 @@ export async function logout(
 }
 
 /** One model entry from the account's live catalog. */
-export type { CatalogModel } from './store.ts'
+export type { CatalogModel, CatalogServiceTier } from './store.ts'
 export type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types'
 
 export function modelCatalogEndpoint(base = API_BASE_URL): string {
@@ -842,7 +842,7 @@ export async function fetchModels(
   const models = rows.flatMap((entry: unknown) => {
     if (typeof entry !== 'object' || entry === null) return []
     const model = entry as Record<string, unknown>
-    if (subscription && (model['visibility'] !== 'list' || model['supported_in_api'] === false)) return []
+    if (model['supported_in_api'] === false) return []
     const slug = subscription ? model['slug'] : model['id']
     if (typeof slug !== 'string' || slug.length === 0) return []
     const levels = model['supported_reasoning_levels']
@@ -858,22 +858,70 @@ export async function fetchModels(
     // Disclosed capacity facts persist only when the listing actually sends
     // them well-formed; the raw row keeps every unknown field for future use.
     const contextWindow = model['context_window']
+    const maxContextWindow = model['max_context_window']
     const modalities = Array.isArray(model['input_modalities'])
       ? model['input_modalities'].filter((modality): modality is string => typeof modality === 'string' && modality.length > 0)
       : undefined
     const verbosity = model['support_verbosity']
     const defaultVerbosity = model['default_verbosity']
     const priority = model['priority']
+    const visibility = typeof model['visibility'] === 'string' && model['visibility'].length > 0 ? model['visibility'] : undefined
+    const description = typeof model['description'] === 'string' && model['description'].trim().length > 0 ? model['description'].trim() : undefined
+    let effortDescriptions: Record<string, string> | undefined
+    if (Array.isArray(levels)) {
+      const entries: [string, string][] = []
+      for (const level of levels) {
+        if (typeof level === 'object' && level !== null) {
+          const lvl = level as Record<string, unknown>
+          const effortId = lvl['effort']
+          const effortDesc = lvl['description']
+          if (
+            typeof effortId === 'string'
+            && (RESPONSES_EFFORTS as readonly string[]).includes(effortId)
+            && typeof effortDesc === 'string'
+            && effortDesc.trim().length > 0
+          ) {
+            entries.push([effortId, effortDesc.trim()])
+          }
+        }
+      }
+      if (entries.length > 0) effortDescriptions = Object.fromEntries(entries)
+    }
+    let serviceTiers: CatalogServiceTier[] | undefined
+    const rawTiers = model['service_tiers']
+    if (Array.isArray(rawTiers)) {
+      const parsed: CatalogServiceTier[] = []
+      for (const item of rawTiers) {
+        if (typeof item === 'string' && item.length > 0) {
+          parsed.push({ id: item })
+        } else if (typeof item === 'object' && item !== null) {
+          const tier = item as Record<string, unknown>
+          if (typeof tier['id'] === 'string' && tier['id'].length > 0) {
+            parsed.push({
+              id: tier['id'],
+              ...(typeof tier['name'] === 'string' && tier['name'].length > 0 ? { name: tier['name'] } : {}),
+              ...(typeof tier['description'] === 'string' && tier['description'].length > 0 ? { description: tier['description'] } : {}),
+            })
+          }
+        }
+      }
+      if (parsed.length > 0) serviceTiers = parsed
+    }
     return [{
       slug,
       displayName: typeof model['display_name'] === 'string' ? model['display_name'] : slug,
       ...(efforts === undefined ? {} : { reasoningEfforts: [...efforts] }),
       ...(defaultEffort === undefined ? {} : { defaultReasoningEffort: defaultEffort }),
       ...(summary === undefined ? {} : { supportsReasoningSummary: summary }),
-      ...(typeof contextWindow === 'number' && Number.isInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+      ...(typeof contextWindow === 'number' && Number.isSafeInteger(contextWindow) && contextWindow > 0 ? { contextWindow } : {}),
+      ...(typeof maxContextWindow === 'number' && Number.isSafeInteger(maxContextWindow) && maxContextWindow > 0 ? { maxContextWindow } : {}),
       ...(modalities === undefined || modalities.length === 0 ? {} : { inputModalities: modalities }),
       ...(typeof verbosity === 'boolean' ? { supportsVerbosity: verbosity } : {}),
       ...(typeof defaultVerbosity === 'string' && defaultVerbosity.length > 0 ? { defaultVerbosity } : {}),
+      ...(description === undefined ? {} : { description }),
+      ...(effortDescriptions === undefined ? {} : { effortDescriptions }),
+      ...(serviceTiers === undefined ? {} : { serviceTiers }),
+      ...(visibility === undefined ? {} : { visibility }),
       ...(typeof priority === 'number' && Number.isFinite(priority) ? { priority } : {}),
       raw: { ...model },
     }]

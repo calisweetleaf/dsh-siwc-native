@@ -1,3 +1,48 @@
+## 2.2.0 release qualification (2026-12-03)
+
+The operator authorized pushing the current native repository, then publishing
+`dsh-chatgpt-siwc@2.2.0` to npm. The native tree is authoritative; the older
+workspace is a historical comparison, not a source to overlay again.
+
+- `npm ci`, `npm run typecheck`, and `npm test` passed on Node 24.22.1:
+  **637 tests / 35 files**, including bilingual, cache, translator, and architecture gates.
+- The initial run was 636/637: copied `patches/` violated the existing release-tree
+  boundary. All 54 historical files (patches, release archives/handoffs, and the
+  dated file-tree snapshot) were preserved in sibling directory
+  `../siwc-release-history-20261203/`, outside Git and the npm payload.
+  Both copied rc.5/cache-intake patches matched the old workspace byte-for-byte.
+  No patch was reapplied and no runtime source was changed during qualification.
+- The packed package contains **169 entries**, including **72 bundled core entries**;
+  no probes, private history, account data, or operator documents are included.
+  An isolated tarball install passed plugin/discovery and core catalog/translator
+  ESM imports, English/Simplified Chinese CLI help/discovery, and token-free doctor.
+  No real OAuth, revoke, or inference was performed.
+- Public bilingual README, changelog, details, and wiki sources passed the doc gate
+  with GitHub rendering: zero errors; 2 historical-path warnings and 26 existing
+  structure warnings were accepted without redesigning the author's documents.
+- Deferred: the full dependency audit reports five high findings in development
+  dependencies (DSH packages and their nested zod); production-only audit reports
+  zero vulnerabilities. DSH dependency upgrades require separate compatibility
+  qualification and were not applied automatically. Existing historical changelog
+  references to the removed host i18n shim remain historical, not current routes.
+- At qualification, origin/main was `e1b88ea` and npm `latest` was `2.1.0`.
+  Push/publication results are not claimed here until independently verified.
+  The sibling wiki checkout is outside this repo/npm publication scope.
+
+## 2.2.0 (2026-12-02): speed tier, catalog merge, context budget, telemetry card & live measurements
+
+Built on released `v2.1.0` (`e1b88ea`, published on npm `latest` as `dsh-chatgpt-siwc@2.1.0`). Verified facts only below:
+
+1. **Speed (`serviceTier`):** `SiwcRequest.serviceTier` (`'priority'`) emits `service_tier: 'priority'` only when configured `'priority'`, disclosed in `CatalogModel.serviceTiers`, and not recorded in `unsupportedServiceTiers`. `'default'` completely omits `service_tier` (zero-byte wire delta vs `2.1.0`; all 40 golden fixtures preserved). On HTTP `400` naming `service_tier` (ordered cleanly after the `401` refresh retry), `src/adapter.ts` drains the response, persists `'priority'` into `unsupportedServiceTiers` for that slug, drops `service_tier`, and retries once.
+2. **Shared merge-per-slug catalog persistence (`packages/siwc-core/src/catalog.ts`):** `mergeCatalogModels` merges incoming rows by `slug` onto prior rows so thin `data[]` payloads preserve known capabilities and local `unsupportedServiceTiers` flags across all three catalog-write paths (`SiwcClient.rebuildCatalog()`, `dsh-chatgpt-siwc models`, `refreshDirect()`).
+3. **Context budget, hidden models & discovery fallback:** `PluginConfig` / `Config` add `serviceTier`, `contextBudget`, and `includeHiddenModels`. Effective window precedence is `modelOverrides[slug].contextWindow` > `contextBudget` > catalog `contextWindow`, clamped `<= catalog.contextWindow` (`maxContextWindow` remains recorded catalog metadata only). `fetchModels()` retains non-`list` rows with `visibility` (dropping only `supported_in_api === false`), and `filterVisibleCatalogModels` filters at read time while keeping utility slugs (`codex-auto-review`, `gpt-reserve`) excluded unless explicitly in `modelOverrides`. `registerModelDiscovery` falls back to `adapter.cachedDiscoveryModels()` on network errors or timeouts.
+4. **Passive usage-window capture & `discover.ts` capabilities:** `src/adapter.ts` passively captures allowlisted non-secret `x-codex-primary-*`, `x-codex-secondary-*`, and `x-ratelimit-*` headers into `lastUsageWindow` and `AccountsStore.recordUsageWindow()`. `src/discover.ts` fixes stale `textOnlyInput: true` (`textOnlyInput: false`, `surfaceImageInput: true`, `fileInput: false`, `toolResultAttachmentInput: false`).
+5. **Settings Card & Account RPC (`src/account-controller.ts`, `src/client/**`):** Adds `@Remote refreshCatalog()`, strict `zod` RPC schemas, `SafeCatalogModel[]` projection (`toSafeCatalogModel` strips `raw` / `base_instructions`), `serviceTier` / `contextBudget` / `includeHiddenModels` / `modelOverrides` form controls, local **Cache Hit %**, cached catalog table + **Refresh Catalog** button, and conditional **Observed usage window** readout (hidden when `null`).
+6. **Live measurements & Workstream C probes:**
+   - **Live DSH session prompt-cache hit rates:** **98%** at `10,353,568` tokens and **97%** at `17,641,483` tokens (`17,071,616` cached, `491,419` uncached); a same-task Codex CLI A/B comparison is separate.
+   - **Non-shipped `scripts/probe-v220.mjs` (`2026-12-02T23:43Z`):** 1-turn `service_tier: 'priority'` probe on `gpt-6.2-astra` returned HTTP `200` (`1,391 ms`, `response.created` `auto`, `response.completed` `default`, `11` in / `0` cached / `5` out, `x-codex-safety-buffering-enabled: true`, `x-codex-safety-buffering-faster-model: gpt-6-luna`); 4-turn mid-session switch probe confirmed `52.32%` warm cache hit on Turn 2 (`2,176 / 4,159` tokens) and confirmed cold cache (`0` cached) on Turn 3 (`service_tier: 'priority'` switch) and Turn 4 (`gpt-6.2-sol` model switch).
+7. **Bilingual docs & collapsed GitHub Wiki:** Updated `docs/WIKI.md`, `docs/WIKI.zh-CN.md` (with refreshed full-bytes `source_sha256`), `docs/DETAIL.md`, `docs/DETAIL.zh.md`, `README*.md`, `CHANGELOG*.md`, `CONTRIBUTING*.md` (6 dictionary files + `tests/i18n.test.ts` + `source_sha256`), `packages/siwc-core/README*.md`, `AGENTS.md`, and `CONTEXT.md`. Added `scripts/sync-wiki.mjs` and collapsed the sibling wiki repo to `Home.md` and `Home-zh-CN.md` (12 legacy pages deleted, relative links rewritten).
+
 ## 2.1.0 (2026-12-02): release port, portable core, bundled private workspace
 
 Release branch `release/2.1.0` carries the lab engine onto the canonical repository

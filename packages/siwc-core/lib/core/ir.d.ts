@@ -97,6 +97,7 @@ export interface SiwcRequest {
     effort?: string;
     reasoningSummary?: boolean;
     sessionId?: string;
+    serviceTier?: 'priority';
     signal?: AbortSignal;
 }
 /** Encrypted-reasoning replay for one assistant item, keyed to account + model. */

@@ -4,10 +4,12 @@
 
 1. 打开此插件的卡片，选择 **使用 ChatGPT 登录**。
 2. 在浏览器中同意此应用及 **ChatGPT 套餐** 访问。
-3. 回到这里：卡片显示 *已连接*，模型选择器中会列出 ChatGPT 模型。
+3. 回到这里：卡片显示 *已连接*，展示缓存的模型目录与本地缓存命中率，模型选择器中会列出 ChatGPT 模型。
+
+你可以在卡片中直接配置 `serviceTier`（`default` 省略 `service_tier`；`priority` 在模型声明支持时请求快速层级，但可能会更快消耗套餐额度）、`contextBudget`（钳位至不超过各模型目录的上下文窗口）、`includeHiddenModels` 以及单模型 `modelOverrides`。
 
 登录信息只保存在本机（Harness 主目录中仅所有者可读的文件）。令牌只发送到 `api.openai.com`。请求计入你的 ChatGPT 套餐额度；可随时在 ChatGPT 设置中查看或断开此应用。
 
 如果登录中断，卡片会显示停在哪一步。`dsh-chatgpt-siwc doctor` 与 `dsh-chatgpt-siwc discover` 会输出不含令牌的诊断报告（当 DSH 挂载了 `tools` 服务时，`siwc_discover` 工具也提供相同的不含令牌状态与模型目录）。
 
-本构建的实时提示缓存命中率与实时 Ultra 推理尚未测量；图片与文件在线上协议仍仅支持纯文本。与 OpenAI 或 DeepSeek 无隶属或背书关系。
+实时 DSH 会话实测提示缓存命中率达到 **97–98%**（10,353,568 tokens 时为 98%；17,641,483 tokens 时为 97%），在会话中途切换 `serviceTier` 或模型会在切换轮落在冷缓存上。在线上协议层，`siwc-core` 已支持携带已解析的显式表面图片 `input_image` `data:` URL，而宿主序列化器当前仍将附件投影为文本；文件与工具结果内附件仍会被拒绝。实时 Ultra 推理尚未测试。与 OpenAI 或 DeepSeek 无隶属或背书关系。

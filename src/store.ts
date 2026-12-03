@@ -24,7 +24,7 @@ import { dshVaultPlatform, type VaultPlatform } from './platform-dsh.ts'
 import { HTTP_TIMEOUT_MS, ISSUER } from 'siwc-core/constants'
 
 import { SiwcError } from 'siwc-core/errors'
-import type { UsageTotals } from 'siwc-core/account-types'
+import type { SafeCatalogModel, UsageTotals, UsageWindowBucket, UsageWindowSnapshot } from 'siwc-core/account-types'
 import type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
 
 const FILE_MODE = 0o600
@@ -60,8 +60,8 @@ export function parseScopes(scope: string | undefined): string[] {
   return scope === undefined ? [] : scope.split(/\s+/u).filter(part => part.length > 0)
 }
 
-export type { UsageTotals } from 'siwc-core/account-types'
-export type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
+export type { SafeCatalogModel, UsageTotals, UsageWindowBucket, UsageWindowSnapshot } from 'siwc-core/account-types'
+export type { AccountRecord, AccountsDocument, TokenSet, CatalogModel, CatalogServiceTier, SiwcAccountsStore } from 'siwc-core/store-types'
 
 export class AccountsStore implements SiwcAccountsStore {
   constructor(readonly path: string = defaultStorePath(), readonly platform: VaultPlatform = dshVaultPlatform) {}
@@ -303,6 +303,17 @@ export class AccountsStore implements SiwcAccountsStore {
       totals.reasoningTokens += add(usage.reasoningTokens)
       totals.lastAt = now
       account.usage = totals
+    })
+  }
+
+  /** Persist the latest passive non-secret rate-limit / usage-window header snapshot on the account record. */
+  async recordUsageWindow(identity: Pick<AccountRecord, 'client_id' | 'subject'>, snapshot: UsageWindowSnapshot): Promise<void> {
+    await this.modify((doc) => {
+      const account = doc.accounts[identity.client_id]
+      if (account === undefined || account.subject !== identity.subject) {
+        throw new Error('SIWC account changed during usage-window recording')
+      }
+      account.usageWindow = snapshot
     })
   }
 }

@@ -17,6 +17,7 @@ export * from './i18n.ts';
 export * from './core/stream/translator.ts';
 export * from './account-types.ts';
 export * from './store-types.ts';
+export * from './catalog.ts';
 export * from './oauth-types.ts';
 export * from './core/engine/client.ts';
 export * from './core/account/session.ts';

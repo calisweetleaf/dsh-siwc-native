@@ -45,6 +45,7 @@ export interface ResponsesRequest {
   reasoning?: { effort: string; summary?: 'auto' }
   include?: ['reasoning.encrypted_content']
   prompt_cache_key?: string
+  service_tier?: 'priority'
   store: false
   stream: true
 }
@@ -199,6 +200,7 @@ export function buildResponsesRequest(req: SiwcRequest): ResponsesRequest {
     ...(effort !== undefined ? { reasoning: effort === 'none' || req.reasoningSummary === false ? { effort } : { effort, summary: 'auto' as const } } : {}),
     ...(effort !== undefined && effort !== 'none' ? { include: ['reasoning.encrypted_content'] as ['reasoning.encrypted_content'] } : {}),
     ...(req.sessionId !== undefined && req.sessionId.length > 0 ? { prompt_cache_key: promptCacheKey(req.sessionId) } : {}),
+    ...(req.serviceTier === 'priority' ? { service_tier: 'priority' as const } : {}),
     store: false,
     stream: true,
   }

@@ -155,3 +155,58 @@ describe('SiwcAccountSession projections', () => {
     expect(await session.diagnose()).toEqual({ signedIn: true, attempt: null })
   })
 })
+
+
+describe('SiwcAccountSession catalog/usageWindow projection & refreshCatalog (D7)', () => {
+  it('projects SafeCatalogModel (without raw) and usageWindow gated on planGranted', async () => {
+    const models = [{
+      slug: 'gpt-6.2',
+      displayName: 'GPT 6.2',
+      contextWindow: 272000,
+      maxContextWindow: 872000,
+      reasoningEfforts: ['low', 'high'],
+      serviceTiers: [{ id: 'priority' }],
+      unsupportedServiceTiers: ['priority'],
+      visibility: 'list',
+      raw: { slug: 'gpt-6.2', base_instructions: 'PRIVATE_RAW_PROMPT' },
+    }]
+    const usageWindow = {
+      capturedAt: '2026-12-02T00:00:00.000Z',
+      primary: { usedPercent: 30, windowMinutes: 300 },
+      headers: { 'x-codex-primary-used-percent': '30' },
+    }
+    const { session } = setup(acct({ models, modelsFetchedAt: 1_730_000_000_000, usageWindow }))
+    const status = await session.getStatus()
+    expect(status.account?.catalog).toEqual([{
+      slug: 'gpt-6.2',
+      displayName: 'GPT 6.2',
+      contextWindow: 272000,
+      maxContextWindow: 872000,
+      efforts: ['low', 'high'],
+      fastAvailable: false,
+      visibility: 'list',
+    }])
+    expect(status.account?.catalogUpdatedAt).toBe(new Date(1_730_000_000_000).toISOString())
+    expect(status.account?.usageWindow).toEqual(usageWindow)
+    expect(JSON.stringify(status)).not.toContain('PRIVATE_RAW_PROMPT')
+    expect(JSON.stringify(status)).not.toContain('base_instructions')
+
+    // Without plan grant, catalog & catalogUpdatedAt are omitted
+    const { session: noPlan } = setup(acct({ scopes: ['openid'], models, modelsFetchedAt: 1_730_000_000_000 }))
+    const noPlanStatus = await noPlan.getStatus()
+    expect(noPlanStatus.account?.catalog).toBeUndefined()
+    expect(noPlanStatus.account?.catalogUpdatedAt).toBeUndefined()
+    expect(noPlanStatus.account?.usageWindow).toBeNull()
+  })
+
+  it('refreshCatalog delegates to host.refreshCatalog when provided and degrades cleanly when omitted', async () => {
+    const refreshMock = vi.fn(async () => {})
+    const { session } = setup(acct(), { refreshCatalog: refreshMock })
+    await session.refreshCatalog()
+    expect(refreshMock).toHaveBeenCalledOnce()
+
+    const { session: omitted } = setup(acct())
+    const status = await omitted.refreshCatalog()
+    expect(status.signedIn).toBe(true)
+  })
+})

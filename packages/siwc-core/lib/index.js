@@ -17,6 +17,7 @@ export * from "./i18n.js";
 export * from "./core/stream/translator.js";
 export * from "./account-types.js";
 export * from "./store-types.js";
+export * from "./catalog.js";
 export * from "./oauth-types.js";
 export * from "./core/engine/client.js";
 export * from "./core/account/session.js";

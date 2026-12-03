@@ -52,6 +52,10 @@
       "types": "./lib/store-types.d.ts",
       "import": "./lib/store-types.js"
     },
+    "./catalog": {
+      "types": "./lib/catalog.d.ts",
+      "import": "./lib/catalog.js"
+    },
     "./oauth-types": {
       "types": "./lib/oauth-types.d.ts",
       "import": "./lib/oauth-types.js"

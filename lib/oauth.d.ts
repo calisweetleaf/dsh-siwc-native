@@ -131,7 +131,7 @@ export declare function logout(store: SiwcAccountsStore, options?: {
     email?: string;
 }>;
 /** One model entry from the account's live catalog. */
-export type { CatalogModel } from './store.ts';
+export type { CatalogModel, CatalogServiceTier } from './store.ts';
 export type { SiwcEndpoints, SiwcOverrides, LoginReporter, LoginOptions, LoginResult } from 'siwc-core/oauth-types';
 export declare function modelCatalogEndpoint(base?: string): string;
 /** One catalog fetch: the parsed picker rows plus the revalidation facts. */

@@ -72,6 +72,9 @@ export declare const errorEn: {
     readonly configProviderEmpty: "provider route name must not be empty";
     readonly configAppNameEmpty: "app name must not be empty";
     readonly configUnsupportedEffort: "unsupported reasoning effort \"{effort}\"";
+    readonly configUnsupportedServiceTier: "unsupported service tier \"{tier}\"";
+    readonly configContextBudget: "context budget must be a positive integer";
+    readonly configIncludeHiddenModels: "includeHiddenModels must be a boolean";
     readonly configIdleTimeout: "stream idle timeout must be a positive integer in milliseconds";
     readonly configApiBaseInvalid: "API base URL must be an absolute URL on https://api.openai.com (or a loopback host for local testing)";
     readonly configApiBaseCredentials: "API base URL must not carry credentials, a query, or a fragment";

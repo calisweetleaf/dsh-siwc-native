@@ -11,7 +11,7 @@ import { errorEn, matchErrorMessage, type ErrorMessageKey } from 'siwc-core/loca
  * it in the active locale through ctx.locale (see `./locales.ts`).
  */
 export interface AccountState { status?: SiwcAccountStatus; busy: boolean; loading: boolean; message?: string; messageKey?: ErrorMessageKey; messageParams?: Record<string, string>; confirmSignOut: boolean }
-export interface AccountFace { hooks: { siwcAccount: SnapshotStore<AccountState> }; refresh(): void; signIn(): void; cancel(): void; requestSignOut(): void; cancelSignOut(): void; signOut(): void }
+export interface AccountFace { hooks: { siwcAccount: SnapshotStore<AccountState> }; refresh(): void; refreshCatalog(): void; signIn(): void; cancel(): void; requestSignOut(): void; cancelSignOut(): void; signOut(): void }
 type Namespace = SiwcAccountRemote
 
 export class SiwcAccountController {
@@ -70,6 +70,18 @@ export class SiwcAccountController {
     })().finally(() => { this.refreshing = undefined; if (!this.disposed && generation !== this.generation) void this.refresh() })
     return this.refreshing
   }
+  refreshCatalog(): Promise<void> { return this.track(this.doRefreshCatalog()) }
+  private async doRefreshCatalog(): Promise<void> {
+    if (!this.remote || typeof this.remote.refreshCatalog !== 'function' || this.disposed) return
+    const gen = ++this.generation
+    this.update({ busy: true, message: undefined, messageKey: undefined, messageParams: undefined })
+    try {
+      const status = unwrap<SiwcAccountStatus>(await this.remote.refreshCatalog())
+      if (!this.disposed && gen === this.generation) this.update({ status, loading: false, busy: false })
+    } catch (error) {
+      if (!this.disposed && gen === this.generation) this.update({ busy: false, ...messageOf(error) })
+    }
+  }
   signIn(): Promise<void> { return this.track(this.beginSignIn()) }
   private async beginSignIn(): Promise<void> {
     if (!this.remote || this.disposed) return
@@ -107,7 +119,7 @@ export class SiwcAccountController {
     try { unwrap(await this.remote.signOut()); if (!this.disposed && gen === this.generation) { this.ownedAttempt = undefined; this.update({ status: { signedIn: false }, busy: false, confirmSignOut: false }) } }
     catch (error) { if (!this.disposed && gen === this.generation) this.update({ busy: false, ...messageOf(error) }) }
   }
-  inject(): AccountFace { return { hooks: { siwcAccount: this.store }, refresh: () => { void this.refresh() }, signIn: () => { void this.signIn() }, cancel: () => { void this.cancel() }, requestSignOut: () => this.requestSignOut(), cancelSignOut: () => this.cancelSignOut(), signOut: () => { void this.signOut() } } }
+  inject(): AccountFace { return { hooks: { siwcAccount: this.store }, refresh: () => { void this.refresh() }, refreshCatalog: () => { void this.refreshCatalog() }, signIn: () => { void this.signIn() }, cancel: () => { void this.cancel() }, requestSignOut: () => this.requestSignOut(), cancelSignOut: () => this.cancelSignOut(), signOut: () => { void this.signOut() } } }
 dispose(): Promise<void> {
     if (this.disposal) return this.disposal
     this.disposed = true; this.generation++; clearInterval(this.timer)

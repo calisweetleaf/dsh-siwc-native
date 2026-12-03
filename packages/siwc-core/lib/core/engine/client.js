@@ -14,6 +14,7 @@
  * @module siwc-core/core/engine/client
  */
 import { describeSubscriptionError, isSubscriptionError, isUsageLimitError } from "../../errors.js";
+import { filterVisibleCatalogModels, mergeCatalogModels, resolveEffectiveContextWindow } from "../../catalog.js";
 import { CATALOG_TTL_MS, RESPONSES_EFFORTS } from "../../constants.js";
 /** Parse a Retry-After header (delta-seconds or HTTP-date) into a positive millisecond delay. */
 function retryAfterMs(header) {
@@ -69,8 +70,9 @@ export class SiwcClient {
         // Never regress a non-empty catalog to empty: keep the last good rows.
         if (fetched.models.length === 0 && (account.models?.length ?? 0) > 0)
             return account.models;
-        await store.saveModels(account, endpoint, fetched.models, { etag: fetched.etag });
-        return fetched.models;
+        const merged = mergeCatalogModels(account.models, fetched.models);
+        await store.saveModels(account, endpoint, merged, { etag: fetched.etag });
+        return merged;
     }
     /** Warm catalog data (no provider mapping): bootstrap once, revalidate stale behind last-good. */
     async listModels() {
@@ -98,7 +100,10 @@ export class SiwcClient {
             // Stale but non-empty: serve the last good rows now, revalidate behind them.
             this.backgroundRefresh(store, account, base);
         }
-        return models;
+        return filterVisibleCatalogModels(models, {
+            includeHiddenModels: this.options.includeHiddenModels?.() ?? false,
+            modelOverrides: this.options.modelOverrides(),
+        });
     }
     /** An explicit discovery request rebuilds the current account's index. */
     async refreshModels(signal) {
@@ -136,9 +141,7 @@ export class SiwcClient {
         const row = this.cachedCatalog(await this.store.active(), this.options.apiBaseUrl())?.find(entry => entry.slug === slug);
         const configured = this.options.defaultEffort();
         const override = this.options.modelOverrides()[slug];
-        const overrideWindow = override?.contextWindow;
-        const contextWindow = row?.contextWindow
-            ?? (typeof overrideWindow === 'number' && Number.isInteger(overrideWindow) && overrideWindow > 0 ? overrideWindow : undefined);
+        const contextWindow = resolveEffectiveContextWindow(row, this.options.contextBudget?.(), override);
         const overrideEfforts = override?.efforts?.filter(effort => RESPONSES_EFFORTS.includes(effort));
         const levels = row?.reasoningEfforts ?? overrideEfforts ?? [];
         return { row, contextWindow, levels, configured };

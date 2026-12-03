@@ -40,12 +40,18 @@ export interface PluginConfig {
     reasoningEffort?: string;
     /** Per-model metadata corrections (contextWindow / efforts per model id). */
     modelOverrides?: Record<string, ModelOverride>;
+    /** Service tier preference (`'default'` omits `service_tier`; `'priority'` requests Fast tier when supported). */
+    serviceTier?: 'default' | 'priority';
+    /** Global context budget cap in tokens (clamped to catalog `contextWindow`). */
+    contextBudget?: number;
+    /** Include `visibility: 'hide'` models in discovery/picker output (utility slugs stay excluded unless overridden). */
+    includeHiddenModels?: boolean;
     /** Accounts file override; default is the Harness home location. */
     storePath?: string;
     /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
     streamIdleTimeoutMs?: number;
 }
-/** The same keys after schema resolution: the two defaults are always present. */
+/** The same keys after schema resolution: defaults are always present. */
 export interface ResolvedConfig {
     provider: string;
     agentNameHint: string;
@@ -53,6 +59,9 @@ export interface ResolvedConfig {
     reasoningEffort?: string;
     /** Per-model metadata corrections (contextWindow / efforts per model id). */
     modelOverrides?: Record<string, ModelOverride>;
+    serviceTier: 'default' | 'priority';
+    contextBudget?: number;
+    includeHiddenModels: boolean;
     storePath?: string;
     /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
     streamIdleTimeoutMs?: number;
@@ -69,6 +78,9 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
         contextWindow: Schema<number, number, "plain">;
         efforts: Schema<string[], string[], "plain">;
     }>>, string>>, "volatile">;
+    serviceTier: Schema<"default" | "priority", "default" | "priority", "volatile-defined">;
+    contextBudget: Schema<number, number, "volatile">;
+    includeHiddenModels: Schema<boolean, boolean, "volatile-defined">;
     storePath: Schema<string, string, "volatile">;
     streamIdleTimeoutMs: Schema<number, number, "volatile">;
 }>>, Schemastery.ObjectT<NoInfer<{
@@ -83,11 +95,14 @@ export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
         contextWindow: Schema<number, number, "plain">;
         efforts: Schema<string[], string[], "plain">;
     }>>, string>>, "volatile">;
+    serviceTier: Schema<"default" | "priority", "default" | "priority", "volatile-defined">;
+    contextBudget: Schema<number, number, "volatile">;
+    includeHiddenModels: Schema<boolean, boolean, "volatile-defined">;
     storePath: Schema<string, string, "volatile">;
     streamIdleTimeoutMs: Schema<number, number, "volatile">;
 }>>, "plain">;
 export declare function apply(ctx: Context, config?: PluginConfig): void;
-export { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts';
+export { ChatGptSiwcAdapter, derivedInputModalities, PROVIDER_DISPLAY_NAME } from './adapter.ts';
 export type { ModelOverride, SiwcAdapterOptions } from './adapter.ts';
 export { discoverEndpoints, ensureAccessToken, fetchModels, login, logout, openUrlInBrowser, refreshAccount, } from './oauth.ts';
 export type { CatalogFetch, CatalogModel, LoginOptions, LoginReporter, LoginResult, RefreshOptions, SiwcEndpoints, SiwcOverrides, } from './oauth.ts';

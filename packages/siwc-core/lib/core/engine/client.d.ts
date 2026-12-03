@@ -39,6 +39,8 @@ export interface SiwcClientOptions {
     apiBaseUrl: () => string;
     defaultEffort: () => string | undefined;
     modelOverrides: () => Record<string, SiwcModelOverride>;
+    contextBudget?: () => number | undefined;
+    includeHiddenModels?: () => boolean;
     fetchFn: typeof fetch;
 }
 /** A classified admission failure; the host maps it to its own error type (no cause). */

@@ -121,3 +121,90 @@ describe('reasoning replay', () => {
     expect(chunks.at(-1)).toStrictEqual({ type: 'finish', reason: { kind: 'stop' } })
   })
 })
+
+
+describe('prefix-invariant byte comparison across v2.2.0 settings & telemetry (D1)', () => {
+  it('produces byte-identical request bodies when contextBudget, modelOverrides, includeHiddenModels, catalog metadata, and telemetry change (and only adds service_tier on priority)', async () => {
+    const store = await signedInStore()
+    const account = (await store.active())!
+    await store.saveModels(account, 'https://api.openai.com/v1/models', [{
+      slug: 'gpt-test',
+      displayName: 'GPT Test',
+      visibility: 'list',
+      contextWindow: 272000,
+      maxContextWindow: 872000,
+      description: 'Initial description',
+      effortDescriptions: { high: 'Initial high' },
+      serviceTiers: [{ id: 'priority', name: 'Fast' }],
+    }])
+
+    let contextBudget: number | undefined = 100000
+    let includeHiddenModels = false
+    let modelOverrides: Record<string, { contextWindow?: number }> = { 'gpt-test': { contextWindow: 150000 } }
+    let serviceTier: 'default' | 'priority' = 'default'
+
+    const captured: { bodyText: string; headers: Record<string, string> }[] = []
+    const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+      captured.push({
+        bodyText: String(init?.body),
+        headers: init?.headers as Record<string, string>,
+      })
+      return sseResponse([sse('response.completed', {})])
+    })
+
+    const adapter = new ChatGptSiwcAdapter({
+      store,
+      contextBudget: () => contextBudget,
+      includeHiddenModels: () => includeHiddenModels,
+      modelOverrides: () => modelOverrides,
+      serviceTier: () => serviceTier,
+      fetchFn,
+    })
+
+    const req: GenerateOptions = {
+      ...base,
+      sessionId: sid,
+      messages: [system('s0', 'Invariant system prompt'), user('u1', 'hello')],
+    }
+
+    for await (const _ of adapter.stream(req)) { /* drain */ }
+
+    // Mutate every non-wire setting, catalog metadata, and usage telemetry
+    contextBudget = 250000
+    includeHiddenModels = true
+    modelOverrides = { 'gpt-test': { contextWindow: 200000 }, 'gpt-reserve': { contextWindow: 64000 } }
+    await store.saveModels(account, 'https://api.openai.com/v1/models', [{
+      slug: 'gpt-test',
+      displayName: 'GPT Test Renamed',
+      visibility: 'hide',
+      contextWindow: 500000,
+      maxContextWindow: 999999,
+      description: 'Changed description that must never enter instructions/input',
+      effortDescriptions: { high: 'Changed effort description' },
+      serviceTiers: [{ id: 'priority', name: 'Fast 2x' }],
+    }])
+    await store.recordUsage(account, { inputTokens: 1000, cacheReadTokens: 800, outputTokens: 200, reasoningTokens: 50 })
+    await store.recordUsageWindow(account, {
+      capturedAt: '2026-12-02T00:00:00.000Z',
+      primary: { usedPercent: 50, windowMinutes: 300 },
+      headers: { 'x-codex-primary-used-percent': '50' },
+    })
+
+    for await (const _ of adapter.stream(req)) { /* drain */ }
+
+    // Turn 1 vs Turn 2: byte-for-byte identical wire JSON and headers
+    expect(captured[1]!.bodyText).toBe(captured[0]!.bodyText)
+    expect(captured[1]!.headers['session-id']).toBe(captured[0]!.headers['session-id'])
+    expect(JSON.parse(captured[0]!.bodyText).prompt_cache_key).toBe('session-abc')
+    expect(Object.hasOwn(JSON.parse(captured[0]!.bodyText), 'service_tier')).toBe(false)
+
+    // Turn 3 with serviceTier: 'priority' — identical wire JSON once service_tier is stripped
+    serviceTier = 'priority'
+    for await (const _ of adapter.stream(req)) { /* drain */ }
+    const parsed3 = JSON.parse(captured[2]!.bodyText) as Record<string, unknown>
+    expect(parsed3.service_tier).toBe('priority')
+    const { service_tier: _drop, ...withoutTier } = parsed3
+    expect(JSON.stringify(withoutTier)).toBe(captured[0]!.bodyText)
+    expect(captured[2]!.headers['session-id']).toBe(captured[0]!.headers['session-id'])
+  })
+})

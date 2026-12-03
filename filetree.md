@@ -1,8 +1,8 @@
 # File Tree: dsh-siwc-native
 
-**Generated:** 2026-12-02
-**Root Path:** `.` (repository root; `node_modules/`, `.git/` and packed `*.tgz` omitted)
-**Tracked files at generation:** 261
+**Generated:** 2026-12-03
+**Root Path:** `.` (repository root; local dependencies, Git internals, and private release history omitted)
+**Release source files:** 268
 
 ```
 ├── .github
@@ -107,6 +107,9 @@
 │       │   ├── account-types.d.ts
 │       │   ├── account-types.js
 │       │   ├── account-types.js.map
+│       │   ├── catalog.d.ts
+│       │   ├── catalog.js
+│       │   ├── catalog.js.map
 │       │   ├── constants.d.ts
 │       │   ├── constants.js
 │       │   ├── constants.js.map
@@ -146,6 +149,7 @@
 │       │   ├── locales
 │       │   │   └── errors.ts
 │       │   ├── account-types.ts
+│       │   ├── catalog.ts
 │       │   ├── constants.ts
 │       │   ├── errors.ts
 │       │   ├── hasher.ts
@@ -162,7 +166,9 @@
 │       └── tsconfig.json
 ├── scripts
 │   ├── build-client.mjs
-│   └── probe-wire.mjs
+│   ├── probe-v220.mjs
+│   ├── probe-wire.mjs
+│   └── sync-wiki.mjs
 ├── src
 │   ├── client
 │   │   ├── account-controller.ts
@@ -243,6 +249,7 @@
 │   ├── architecture.test.ts
 │   ├── bundle-identity.test.ts
 │   ├── card-form.test.ts
+│   ├── catalog-merge.test.ts
 │   ├── core-client.test.ts
 │   ├── core-hasher.test.ts
 │   ├── core-image-carriage.test.ts

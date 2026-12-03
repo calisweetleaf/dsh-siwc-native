@@ -1,6 +1,6 @@
 {
   "name": "dsh-chatgpt-siwc",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Sign in with ChatGPT provider for DeepSeek Harness · 为 DeepSeek Harness 提供 ChatGPT 登录与套餐模型接入",
   "icon": "./visual/icon.svg",
   "type": "module",

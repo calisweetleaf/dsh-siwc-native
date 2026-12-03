@@ -49,6 +49,20 @@ npm test           # 先构建，再运行 vitest
 - 每个面向用户的词典（卡片、错误、登录页面、CLI）以及 README 和这些文档，
   都要保持英文与简体中文一致。
 
+## 添加新语言
+
+如需添加或扩展面向用户的语言：
+
+1. 同步更新全部 **6 个词典文件**：
+   1. `packages/siwc-core/src/locales/errors.ts`（`errorEn` / `errorZh`——占位符 `{...}` 之间长度 `>= 4` 的模板片段必须在 `src/` 或 `packages/siwc-core/src/` 中真实出现）
+   2. `src/locales/cli.ts`（`cliEn` / `cliZh`、`reporterEn` / `reporterZh`）
+   3. `src/locales/pages.ts`（`pageEn` / `pageZh`）
+   4. `src/client/locales.ts`（`cardEn` / `cardZh` 及 `err*` 前缀的错误键）
+   5. `locale/en.json`
+   6. `locale/zh.json`
+2. 运行 `npm test`（`tests/i18n.test.ts` 强制校验键集合一致、`{placeholder}` 名称一致、`zh` 包含中文字符、遵循 `你` / `账户` 术语表、`docs/DETAIL*.md` 路径规范以及 `README.md` / `README.zh-CN.md` 的章节与代码块一致）。
+3. 更新 Wiki 翻译（`docs/WIKI.zh-CN.md`）时，将头部注释中的 `source_sha256` 更新为 `docs/WIKI.md` 的**整文件字节 SHA-256**（`sha256sum docs/WIKI.md`），并在同步 Wiki 仓库时运行 `node scripts/sync-wiki.mjs`。
+
 ## 提交更改
 
 向 [calisweetleaf/dsh-siwc-native](https://github.com/calisweetleaf/dsh-siwc-native)

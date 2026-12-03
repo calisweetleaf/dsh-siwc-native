@@ -31,7 +31,8 @@ import type {
   LlmConfigurableProvider,
 } from '@deepseek-ai/dsh-llm'
 import { SiwcAccountController } from './account-controller.ts'
-import { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts'
+import { ChatGptSiwcAdapter, derivedInputModalities, PROVIDER_DISPLAY_NAME } from './adapter.ts'
+import { filterVisibleCatalogModels, resolveEffectiveContextWindow } from 'siwc-core/catalog'
 import type { ModelOverride } from './adapter.ts'
 import { assertTokenApiBase } from './api-origin.ts'
 import { DEFAULT_AGENT_NAME_HINT } from 'siwc-core/constants'
@@ -63,13 +64,19 @@ export interface PluginConfig {
   reasoningEffort?: string
   /** Per-model metadata corrections (contextWindow / efforts per model id). */
   modelOverrides?: Record<string, ModelOverride>
+  /** Service tier preference (`'default'` omits `service_tier`; `'priority'` requests Fast tier when supported). */
+  serviceTier?: 'default' | 'priority'
+  /** Global context budget cap in tokens (clamped to catalog `contextWindow`). */
+  contextBudget?: number
+  /** Include `visibility: 'hide'` models in discovery/picker output (utility slugs stay excluded unless overridden). */
+  includeHiddenModels?: boolean
   /** Accounts file override; default is the Harness home location. */
   storePath?: string
   /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
   streamIdleTimeoutMs?: number
 }
 
-/** The same keys after schema resolution: the two defaults are always present. */
+/** The same keys after schema resolution: defaults are always present. */
 export interface ResolvedConfig {
   provider: string
   agentNameHint: string
@@ -77,6 +84,9 @@ export interface ResolvedConfig {
   reasoningEffort?: string
   /** Per-model metadata corrections (contextWindow / efforts per model id). */
   modelOverrides?: Record<string, ModelOverride>
+  serviceTier: 'default' | 'priority'
+  contextBudget?: number
+  includeHiddenModels: boolean
   storePath?: string
   /** Maximum time between incoming provider bytes (default 300000 ms (300 seconds)). */
   streamIdleTimeoutMs?: number
@@ -96,6 +106,9 @@ function resolveConfig(raw: PluginConfig): ResolvedConfig {
     ...config.apiBaseUrl === undefined ? {} : { apiBaseUrl: config.apiBaseUrl },
     ...config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort },
     ...config.modelOverrides === undefined ? {} : { modelOverrides: config.modelOverrides },
+    serviceTier: config.serviceTier ?? 'default',
+    ...config.contextBudget === undefined ? {} : { contextBudget: config.contextBudget },
+    includeHiddenModels: config.includeHiddenModels ?? false,
     ...config.storePath === undefined ? {} : { storePath: config.storePath },
     ...config.streamIdleTimeoutMs === undefined ? {} : { streamIdleTimeoutMs: config.streamIdleTimeoutMs },
   }
@@ -107,6 +120,9 @@ export const Config = Schema.object({
   apiBaseUrl: Schema.string().volatile(),
   reasoningEffort: Schema.string().volatile(),
   modelOverrides: Schema.dict(Schema.object({ contextWindow: Schema.number(), efforts: Schema.array(Schema.string()) })).volatile(),
+  serviceTier: Schema.union([Schema.const('default'), Schema.const('priority')]).default('default').volatile(),
+  contextBudget: Schema.number().volatile(),
+  includeHiddenModels: Schema.boolean().default(false).volatile(),
   storePath: Schema.string().volatile(),
   streamIdleTimeoutMs: Schema.number().volatile(),
 })
@@ -130,6 +146,15 @@ function validateConfig(value: ResolvedConfig): void {
         }
       }
     }
+  }
+  if (value.serviceTier !== undefined && value.serviceTier !== 'default' && value.serviceTier !== 'priority') {
+    throw new SiwcError(`unsupported service tier "${String(value.serviceTier)}"`, 'INVALID_CONFIG')
+  }
+  if (value.contextBudget !== undefined && (!Number.isSafeInteger(value.contextBudget) || value.contextBudget <= 0)) {
+    throw new SiwcError('context budget must be a positive integer', 'INVALID_CONFIG')
+  }
+  if (value.includeHiddenModels !== undefined && typeof value.includeHiddenModels !== 'boolean') {
+    throw new SiwcError('includeHiddenModels must be a boolean', 'INVALID_CONFIG')
   }
   if (value.streamIdleTimeoutMs !== undefined && (!Number.isSafeInteger(value.streamIdleTimeoutMs) || value.streamIdleTimeoutMs <= 0)) {
     throw new SiwcError('stream idle timeout must be a positive integer in milliseconds', 'INVALID_CONFIG')
@@ -155,6 +180,9 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
     apiBaseUrl: () => current().apiBaseUrl,
     reasoningEffort: () => current().reasoningEffort,
     modelOverrides: () => current().modelOverrides,
+    serviceTier: () => current().serviceTier,
+    contextBudget: () => current().contextBudget,
+    includeHiddenModels: () => current().includeHiddenModels,
     streamIdleTimeoutMs: () => current().streamIdleTimeoutMs,
   })
 
@@ -227,12 +255,31 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
   // catalog is the answer, with the cached catalog as the offline fallback.
   ctx.effect(() => ctx.llm.registerModelDiscovery(SETTINGS_NS, async (_request, signal) => {
     if (signal?.aborted) return []
-    const models = await adapter.refreshModelCatalog(signal)
-    return models.map(model => ({ id: model.slug, name: model.displayName }))
+    let models
+    try {
+      models = await adapter.refreshModelCatalog(signal)
+    } catch {
+      if (signal?.aborted) return []
+      models = await adapter.cachedDiscoveryModels()
+    }
+    const cfg = current()
+    const visible = filterVisibleCatalogModels(models, {
+      includeHiddenModels: cfg.includeHiddenModels,
+      modelOverrides: cfg.modelOverrides,
+    })
+    return visible.map((model) => {
+      const contextWindow = resolveEffectiveContextWindow(model, cfg.contextBudget, cfg.modelOverrides?.[model.slug])
+      return {
+        id: model.slug,
+        name: model.displayName,
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        inputModalities: derivedInputModalities(model),
+      }
+    })
   }))
 
   ctx.inject(['typert'], (accountCtx) => {
-    const controller = new SiwcAccountController(accountCtx, { store, agentNameHint: () => current().agentNameHint })
+    const controller = new SiwcAccountController(accountCtx, { store, agentNameHint: () => current().agentNameHint, apiBaseUrl: () => current().apiBaseUrl })
     accountCtx.effect(() => async () => { await controller.dispose() })
   })
 
@@ -275,7 +322,7 @@ export function apply(ctx: Context, config: PluginConfig = {}): void {
 // Programmatic API — the same surface the CLI (bin.ts) drives.
 // ---------------------------------------------------------------------------
 
-export { ChatGptSiwcAdapter, PROVIDER_DISPLAY_NAME } from './adapter.ts'
+export { ChatGptSiwcAdapter, derivedInputModalities, PROVIDER_DISPLAY_NAME } from './adapter.ts'
 export type { ModelOverride, SiwcAdapterOptions } from './adapter.ts'
 
 export {

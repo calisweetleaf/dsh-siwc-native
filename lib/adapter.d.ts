@@ -29,9 +29,9 @@
  * @module dsh-chatgpt-siwc/adapter
  */
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
-import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@deepseek-ai/dsh-llm';
+import type { GenerateOptions, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, ModelModality, ResolvedRetryPolicy, RetryPolicyConfig, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { PrefixCacheRecord } from './prefix-fingerprint.ts';
-import type { AccountsStore, CatalogModel } from './store.ts';
+import type { AccountsStore, CatalogModel, UsageWindowSnapshot } from './store.ts';
 /** One user-declared metadata correction for a model id (design §2.4). */
 export interface ModelOverride {
     /** Context window declared when the catalog does not disclose one. */
@@ -48,6 +48,12 @@ export interface SiwcAdapterOptions {
     reasoningEffort?: string | (() => string | undefined);
     /** Per-model metadata corrections; fills catalog silences, never contradicts a disclosed fact. */
     modelOverrides?: Record<string, ModelOverride> | (() => Record<string, ModelOverride> | undefined);
+    /** Service tier preference (`'default'` omits `service_tier`; `'priority'` gates on model support). */
+    serviceTier?: 'default' | 'priority' | (() => 'default' | 'priority' | undefined);
+    /** Global context budget cap in tokens (clamped to catalog `contextWindow`). */
+    contextBudget?: number | (() => number | undefined);
+    /** Whether read-time model listing includes `visibility: 'hide'` entries. */
+    includeHiddenModels?: boolean | (() => boolean | undefined);
     /** Maximum silence between stream bytes. Defaults to two minutes. */
     streamIdleTimeoutMs?: number | (() => number | undefined);
     /** Test/embedding seam: override fetch. */
@@ -59,17 +65,22 @@ export interface SiwcAdapterOptions {
 }
 /** Display name of the one provider route this adapter serves. */
 export declare const PROVIDER_DISPLAY_NAME = "ChatGPT (Sign in with ChatGPT)";
+export declare function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[];
 export declare class ChatGptSiwcAdapter extends LlmAdapter {
     private readonly storeSource;
     private readonly baseUrlSource;
     private readonly effortSource;
     private readonly modelOverridesSource;
+    private readonly serviceTierSource;
+    private readonly contextBudgetSource;
+    private readonly includeHiddenModelsSource;
     private readonly streamIdleTimeoutSource;
     private readonly fetchFn;
     private readonly prefixLog?;
     private readonly prefixTracker?;
     private readonly retryPolicyConfig?;
     private readonly client;
+    lastUsageWindow?: UsageWindowSnapshot;
     constructor(options: SiwcAdapterOptions);
     /** The account store as currently configured (a live source resolves per call). */
     private get store();
@@ -78,6 +89,8 @@ export declare class ChatGptSiwcAdapter extends LlmAdapter {
     providerRetryPolicy(provider: string): ResolvedRetryPolicy;
     /** An explicit Cordis discovery request rebuilds the current account's index. */
     refreshModelCatalog(signal?: AbortSignal): Promise<CatalogModel[]>;
+    /** Read the cached catalog for offline discovery fallback without hitting the network. */
+    cachedDiscoveryModels(): Promise<CatalogModel[]>;
     listModels(provider: string): Promise<readonly LlmModelInfo[]>;
     resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo>;
     /** Best-effort local spend meter: a failed write never breaks a settled stream. */

@@ -128,7 +128,7 @@ function assistantParts(blocks: readonly InputBlock[]): SiwcAssistantPart[] {
  */
 export function serializeRequest(
   options: GenerateOptions,
-  defaults: { reasoningEffort?: string; reasoningSummary?: boolean; replayKey?: string } = {},
+  defaults: { reasoningEffort?: string; reasoningSummary?: boolean; replayKey?: string; serviceTier?: 'default' | 'priority' } = {},
 ): ResponsesRequest {
   const instructions: string[] = []
   if (options.system !== undefined && options.system.length > 0) instructions.push(options.system)
@@ -181,6 +181,7 @@ export function serializeRequest(
     ...(effort !== undefined ? { effort } : {}),
     ...(defaults.reasoningSummary !== undefined ? { reasoningSummary: defaults.reasoningSummary } : {}),
     ...(options.sessionId !== undefined ? { sessionId: String(options.sessionId) } : {}),
+    ...(defaults.serviceTier === 'priority' ? { serviceTier: 'priority' as const } : {}),
   }
   try {
     return buildResponsesRequest(request)

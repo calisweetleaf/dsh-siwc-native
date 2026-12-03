@@ -16,7 +16,7 @@ import type { ConfigForm as SettingsScope, ConfigFormSnapshot as SettingsScopeSn
 
 /** The write one field's staged text performs when the card is saved. */
 export type SiwcFieldWrite =
-  | { kind: 'set'; value: string }
+  | { kind: 'set'; value: unknown }
   | { kind: 'clear' }
 
 /** How one section field converts between its stored value and its draft text. */
@@ -123,6 +123,96 @@ export function selectField(field: string, options: readonly string[]): SiwcFiel
       return trimmed === '' ? { kind: 'clear' } : accepted.has(trimmed) ? { kind: 'set', value: trimmed } : undefined
     },
   }
+}
+
+/** A positive safe integer field; an empty draft clears the field. */
+export function positiveIntField(field: string): SiwcFieldSpec {
+  return {
+    field,
+    format: value => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? String(value) : ''),
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      if (!/^\d+$/u.test(trimmed)) return undefined
+      const num = Number(trimmed)
+      if (!Number.isSafeInteger(num) || num <= 0) return undefined
+      return { kind: 'set', value: num }
+    },
+  }
+}
+
+/** A boolean toggle field serialized as `'true'` or `'false'`. */
+export function booleanField(field: string): SiwcFieldSpec {
+  return {
+    field,
+    format: value => (value === true ? 'true' : 'false'),
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === 'true') return { kind: 'set', value: true }
+      if (trimmed === 'false') return { kind: 'set', value: false }
+      return undefined
+    },
+  }
+}
+
+/** A JSON object field mapping model ids to `{ contextWindow?, efforts? }`. */
+export function modelOverridesField(field: string, effortOptions: readonly string[]): SiwcFieldSpec {
+  const acceptedEfforts = new Set(effortOptions)
+  return {
+    field,
+    format: (value) => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return ''
+      return Object.keys(value).length === 0 ? '' : JSON.stringify(value, null, 2)
+    },
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(trimmed)
+      } catch {
+        return undefined
+      }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+      const out: Record<string, { contextWindow?: number; efforts?: string[] }> = {}
+      for (const [model, entry] of Object.entries(parsed as Record<string, unknown>)) {
+        if (model.trim().length === 0) return undefined
+        if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return undefined
+        const obj = entry as Record<string, unknown>
+        for (const key of Object.keys(obj)) {
+          if (key !== 'contextWindow' && key !== 'efforts') return undefined
+        }
+        const clean: { contextWindow?: number; efforts?: string[] } = {}
+        if (Object.hasOwn(obj, 'contextWindow') && obj['contextWindow'] !== undefined) {
+          const cw = obj['contextWindow']
+          if (typeof cw !== 'number' || !Number.isSafeInteger(cw) || cw <= 0) return undefined
+          clean.contextWindow = cw
+        }
+        if (Object.hasOwn(obj, 'efforts') && obj['efforts'] !== undefined) {
+          const eff = obj['efforts']
+          if (!Array.isArray(eff) || !eff.every(item => typeof item === 'string' && acceptedEfforts.has(item))) return undefined
+          clean.efforts = [...eff]
+        }
+        Object.defineProperty(out, model, { value: clean, enumerable: true, configurable: true, writable: true })
+      }
+      return { kind: 'set', value: out }
+    },
+  }
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    return a.every((item, idx) => valuesEqual(item, b[idx]))
+  }
+  const objA = a as Record<string, unknown>
+  const objB = b as Record<string, unknown>
+  const keysA = Object.keys(objA)
+  const keysB = Object.keys(objB)
+  if (keysA.length !== keysB.length) return false
+  return keysA.every(key => Object.hasOwn(objB, key) && valuesEqual(objA[key], objB[key]))
 }
 
 /**
@@ -273,9 +363,9 @@ export class SiwcCardForm<T> {
     return !this.stored(field)
   }
 
-  private async store(field: string, value: string): Promise<boolean> {
+  private async store(field: string, value: unknown): Promise<boolean> {
     await this.scope.set(field, value)
-    return this.userLayer()?.[field] === value
+    return valuesEqual(this.userLayer()?.[field], value)
   }
 
   private stage(field: string, edit: StagedEdit): void {

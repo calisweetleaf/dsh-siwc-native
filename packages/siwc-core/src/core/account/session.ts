@@ -17,6 +17,7 @@
  * @module siwc-core/core/account/session
  */
 import { SiwcError } from '../../errors.ts'
+import { toSafeCatalogModel } from '../../account-types.ts'
 import type { SiwcAccountAttempt, SiwcAccountStatus, SiwcSignInStart, SiwcSignOutResult } from '../../account-types.ts'
 import type { LoginOptions, LoginReporter, LoginResult } from '../../oauth-types.ts'
 import type { AccountRecord, SiwcAccountsStore } from '../../store-types.ts'
@@ -32,6 +33,7 @@ export interface SiwcSessionHost {
   isSignedIn: (account: AccountRecord | undefined) => account is AccountRecord
   planGranted: (account: AccountRecord | undefined) => boolean
   doctorReport: (store: SiwcAccountsStore) => Promise<Record<string, unknown>>
+  refreshCatalog?: () => Promise<void>
 }
 
 interface LiveAttempt extends SiwcAccountAttempt { controller: AbortController; finished: boolean; running?: Promise<void> }
@@ -44,16 +46,27 @@ export class SiwcAccountSession {
 
   async getStatus(): Promise<SiwcAccountStatus> {
     const account = await this.host.store().active()
+    const planReady = this.host.planGranted(account)
     return {
       signedIn: this.host.isSignedIn(account),
       ...(account ? { account: {
         ...(account.email ? { email: account.email } : {}), ...(account.name ? { name: account.name } : {}),
-        clientId: account.client_id, scopes: [...account.scopes], planGranted: this.host.planGranted(account),
+        clientId: account.client_id, scopes: [...account.scopes], planGranted: planReady,
         ...(account.expires_at === undefined ? {} : { accessTokenExpiresAt: new Date(account.expires_at).toISOString() }),
         ...(account.usage === undefined ? {} : { usage: { ...account.usage } }),
+        ...(planReady && Array.isArray(account.models) ? { catalog: account.models.map(toSafeCatalogModel) } : {}),
+        ...(planReady && typeof account.modelsFetchedAt === 'number' && Number.isFinite(account.modelsFetchedAt)
+          ? { catalogUpdatedAt: new Date(account.modelsFetchedAt).toISOString() }
+          : {}),
+        usageWindow: account.usageWindow ?? null,
       } } : {}),
       ...(this.attempt ? { attempt: this.publicAttempt(this.attempt) } : {}),
     }
+  }
+
+  async refreshCatalog(): Promise<SiwcAccountStatus> {
+    await this.host.refreshCatalog?.()
+    return this.getStatus()
   }
 
   async startSignIn(clientId?: string): Promise<SiwcSignInStart> {

@@ -278,4 +278,84 @@ describe('apply', () => {
     // Aborted before the call: settles immediately with nothing.
     await expect(discover({}, AbortSignal.abort())).resolves.toEqual([])
   })
+
+  it('registerModelDiscovery falls back to cached models on network error or timeout, and respects abort', async () => {
+    const store = await signedInStore({ plan: true })
+    await store.saveModels(
+      { client_id: 'oaiapp_test', subject: 'sub-1' },
+      modelCatalogEndpoint(),
+      [
+        { slug: 'gpt-6.2', displayName: 'GPT 6.2', visibility: 'list', contextWindow: 272000, inputModalities: ['text', 'image'] },
+        { slug: 'gpt-hidden', displayName: 'Hidden', visibility: 'hide', contextWindow: 272000 },
+        { slug: 'codex-auto-review', displayName: 'Auto Review', visibility: 'hide' },
+      ],
+    )
+    let mode: 'network' | 'timeout' | 'abort' = 'network'
+    const ac = new AbortController()
+    const fetchSpy = vi.fn(async () => {
+      if (mode === 'network') throw new TypeError('network down')
+      if (mode === 'timeout') throw new DOMException('timed out', 'TimeoutError')
+      ac.abort()
+      throw new Error('aborted')
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+    try {
+      const mock = mockContext()
+      apply(mock.ctx as never, {
+        storePath: store.path,
+        contextBudget: 500000,
+        includeHiddenModels: true,
+        modelOverrides: { 'gpt-6.2': { contextWindow: 128000 } },
+      })
+      const discover = mock.registerModelDiscovery.mock.calls[0][1] as
+        (request: unknown, signal?: AbortSignal) => Promise<unknown[]>
+
+      const offlineFallback = await discover({})
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(offlineFallback).toEqual([
+        { id: 'gpt-6.2', name: 'GPT 6.2', contextWindow: 128000, inputModalities: ['text'] },
+        { id: 'gpt-hidden', name: 'Hidden', contextWindow: 272000, inputModalities: ['text'] },
+      ])
+
+      mode = 'timeout'
+      const timeoutFallback = await discover({})
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      expect(timeoutFallback).toEqual(offlineFallback)
+
+      mode = 'abort'
+      await expect(discover({}, ac.signal)).resolves.toEqual([])
+      expect(fetchSpy).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('validates serviceTier, contextBudget, and includeHiddenModels on apply() and settings hooks', () => {
+    for (const bad of [
+      { serviceTier: 'turbo' },
+      { contextBudget: 0 },
+      { contextBudget: -10 },
+      { contextBudget: 1.5 },
+      { includeHiddenModels: 'yes' },
+    ]) {
+      const mock = mockContext()
+      expect(() => apply(mock.ctx as never, { ...storeConfig(), ...(bad as object) }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_CONFIG' }))
+    }
+
+    const mock = mockContext()
+    apply(mock.ctx as never, {
+      ...storeConfig(),
+      serviceTier: 'priority',
+      contextBudget: 128000,
+      includeHiddenModels: true,
+    })
+    mock.injected['settings'](mock.ctx)
+    const hooks = mock.captured.hooks!
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', serviceTier: 'priority', contextBudget: 272000, includeHiddenModels: true })).not.toThrow()
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', serviceTier: 'fast' })).toThrow(/unsupported service tier/u)
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', contextBudget: 0 })).toThrow(/context budget/u)
+    expect(() => hooks.validate({ provider: 'chatgpt', agentNameHint: 'x', includeHiddenModels: 'true' })).toThrow(/includeHiddenModels/u)
+  })
+
 })

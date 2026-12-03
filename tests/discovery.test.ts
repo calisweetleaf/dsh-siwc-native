@@ -26,7 +26,10 @@ import { jsonResponse } from './support.ts'
 import { signedInStore, tempStore } from './store-fixture.ts'
 
 const SECRETS = ['at-1', 'rt-1', 'idt-1', 'user@example.com', 'access_token', 'refresh_token', 'id_token']
-const DSH_JSON_SCHEMA_PATH = '/home/daeron/deepseek-harness/packages/core/tools/src/json-schema.ts'
+// Optional cross-check against a local DeepSeek Harness checkout; set DSH_REPO to enable.
+const DSH_JSON_SCHEMA_PATH = process.env.DSH_REPO
+  ? `${process.env.DSH_REPO}/packages/core/tools/src/json-schema.ts`
+  : ''
 
 interface DshJsonSchemaModule {
   assertSupportedJsonSchema(schema: unknown): void
@@ -35,7 +38,7 @@ interface DshJsonSchemaModule {
 }
 
 async function loadDshJsonSchemaValidator(): Promise<DshJsonSchemaModule | undefined> {
-  if (!existsSync(DSH_JSON_SCHEMA_PATH)) return undefined
+  if (DSH_JSON_SCHEMA_PATH === '' || !existsSync(DSH_JSON_SCHEMA_PATH)) return undefined
   return await import(pathToFileURL(DSH_JSON_SCHEMA_PATH).href) as DshJsonSchemaModule
 }
 
@@ -98,7 +101,11 @@ describe('discoverSiwc', () => {
       sessionAffinityHeader: 'session-id',
       systemPromptUpdate: 'in-history',
       encryptedReasoningReplay: true,
+      // The serializer still projects images to placeholder text (SERIALIZABLE_INPUT_MODALITIES = ['text']).
       textOnlyInput: true,
+      surfaceImageInput: false,
+      fileInput: false,
+      toolResultAttachmentInput: false,
     })
     expect(report.summary.en).toContain('not signed in')
     expect(report.summary.zh).toContain('未登录')
@@ -394,7 +401,7 @@ describe('createSiwcDiscoveryTool (siwc_discover)', () => {
 
     // Validate against the real DSH validator when deepseek-harness is present on disk
     const validator = await loadDshJsonSchemaValidator()
-    expect(validator, `expected DSH validator at ${DSH_JSON_SCHEMA_PATH}`).toBeDefined()
+    if (process.env.DSH_REPO) expect(validator, `expected DSH validator at ${DSH_JSON_SCHEMA_PATH}`).toBeDefined()
     if (validator !== undefined) {
       expect(() => validator.assertSupportedJsonSchema(tool.parameters)).not.toThrow()
       expect(() => validator.assertObjectJsonSchema(tool.parameters)).not.toThrow()
@@ -472,5 +479,59 @@ describe('createSiwcDiscoveryTool (siwc_discover)', () => {
       content: [{ type: 'text', text: 'failed' }],
     })
     expect('kind' in zhErrResult).toBe(false)
+  })
+})
+
+
+describe('discoverSiwc v2.2.0 merge-per-slug and hidden/utility filtering', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('refreshDirect merges thin data[] rows onto prior cached capabilities and unsupportedServiceTiers', async () => {
+    const store = await signedInStore({ plan: true })
+    await store.saveModels(
+      { client_id: 'oaiapp_test', subject: 'sub-1' },
+      modelCatalogEndpoint(),
+      [{
+        slug: 'gpt-6.2-astra',
+        displayName: 'GPT-6.2 Astra',
+        visibility: 'list',
+        contextWindow: 272000,
+        maxContextWindow: 872000,
+        reasoningEfforts: ['low', 'high'],
+        serviceTiers: [{ id: 'priority' }],
+        unsupportedServiceTiers: ['priority'],
+      }],
+    )
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      data: [{ id: 'gpt-6.2-astra' }],
+    })))
+    const report = await discoverSiwc({ store, refresh: true })
+    expect(report.models.source).toBe('live')
+    expect(report.models.items).toEqual([
+      { slug: 'gpt-6.2-astra', displayName: 'GPT-6.2 Astra', contextWindow: 272000, efforts: ['low', 'high'] },
+    ])
+    const saved = (await store.active())!.models![0]!
+    expect(saved.unsupportedServiceTiers).toEqual(['priority'])
+    expect(saved.maxContextWindow).toBe(872000)
+  })
+
+  it('filters hidden models by default and keeps utility slugs excluded unless overridden', async () => {
+    const store = await signedInStore({ plan: true })
+    await store.saveModels(
+      { client_id: 'oaiapp_test', subject: 'sub-1' },
+      modelCatalogEndpoint(),
+      [
+        { slug: 'gpt-listed', displayName: 'Listed', visibility: 'list' },
+        { slug: 'gpt-hidden', displayName: 'Hidden', visibility: 'hide' },
+        { slug: 'codex-auto-review', displayName: 'Auto Review', visibility: 'hide' },
+        { slug: 'gpt-reserve', displayName: 'Reserve', visibility: 'hide' },
+      ],
+    )
+    expect((await discoverSiwc({ store })).models.items.map(i => i.slug)).toEqual(['gpt-listed'])
+    expect((await discoverSiwc({ store, includeHiddenModels: true })).models.items.map(i => i.slug)).toEqual(['gpt-listed', 'gpt-hidden'])
+    expect((await discoverSiwc({ store, includeHiddenModels: true, modelOverrides: { 'gpt-reserve': { contextWindow: 64000 } } })).models.items.map(i => i.slug)).toEqual(['gpt-listed', 'gpt-hidden', 'gpt-reserve'])
   })
 })

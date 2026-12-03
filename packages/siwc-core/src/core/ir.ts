@@ -69,6 +69,7 @@ export interface SiwcRequest {
   effort?: string
   reasoningSummary?: boolean
   sessionId?: string
+  serviceTier?: 'priority'
   signal?: AbortSignal
 }
 

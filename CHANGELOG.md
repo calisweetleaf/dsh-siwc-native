@@ -6,9 +6,107 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2.1.0 — 2026-12-02
+## 2.2.0 — 2026-12-02
 
-2.1.0 is the first published release built from the `0.2.1-rc.5` engine line.
+2.2.0 adds Fast service tier (`serviceTier`) with catalog gating and one-shot
+`400` fallback, shared merge-per-slug catalog persistence across all three
+write paths, global `contextBudget` and per-model `modelOverrides` clamping,
+`includeHiddenModels` with utility-slug exclusion, passive usage-window header
+capture, the Settings Card catalog & telemetry panel, live DSH session
+prompt-cache measurements (**97–98%**), Workstream C live `priority`/switch
+probes, and a collapsed bilingual GitHub Wiki.
+
+### Wire & Core (`siwc-core`)
+
+- **Speed (`serviceTier`):** `SiwcRequest.serviceTier` (`'priority'`) emits
+  `service_tier: 'priority'` in `buildResponsesRequest` only when explicitly
+  requested and eligible; `'default'` omits `service_tier` completely for a
+  zero-byte wire delta vs `2.1.0` (`packages/siwc-core/src/core/ir.ts`,
+  `packages/siwc-core/src/core/wire/request.ts`, `src/serialize.ts`).
+- **Shared catalog merge & budget helpers (`siwc-core/catalog`):**
+  `mergeCatalogModels`, `filterVisibleCatalogModels`,
+  `resolveEffectiveContextWindow`, and `UTILITY_MODEL_SLUGS`
+  (`packages/siwc-core/src/catalog.ts`, `packages/siwc-core/package.json`).
+  Thin `data[]` responses merge by `slug` onto prior rows without erasing
+  capabilities, and local `unsupportedServiceTiers` survive refreshes. Wired into
+  all three catalog-write paths: `SiwcClient.rebuildCatalog()`,
+  `dsh-chatgpt-siwc models`, and `refreshDirect()`.
+- **Safe RPC projection (`SafeCatalogModel` / `toSafeCatalogModel`):** strips
+  `CatalogModel.raw` and `base_instructions` at the account-session boundary
+  (`packages/siwc-core/src/account-types.ts`,
+  `packages/siwc-core/src/core/account/session.ts`).
+
+### Adapter, Config & Discovery
+
+- **Catalog gating & one-shot `400 service_tier` fallback:** `src/adapter.ts`
+  sends `service_tier: 'priority'` only when configured `'priority'`, disclosed
+  in `CatalogModel.serviceTiers`, and not in `unsupportedServiceTiers`. On
+  HTTP `400` naming `service_tier` (ordered cleanly after the `401` refresh
+  retry), it drains the body, persists `'priority'` into
+  `unsupportedServiceTiers` for that slug, drops `service_tier`, and retries
+  once (`src/adapter.ts`).
+- **Context budget & clamping:** adds `serviceTier`, `contextBudget`, and
+  `includeHiddenModels` to `PluginConfig`, `Config`, `resolveConfig()`, and
+  `validateConfig()`. Precedence is `modelOverrides[slug].contextWindow` >
+  `contextBudget` > catalog `contextWindow`, always clamped
+  `<= catalog.contextWindow`. `maxContextWindow` is recorded catalog metadata
+  only and never exposed to the picker (`src/index.ts`, `src/adapter.ts`,
+  `packages/siwc-core/src/core/engine/client.ts`).
+- **Hidden models & offline discovery fallback:** `fetchModels()` (`src/oauth.ts`)
+  retains non-`list` rows with `visibility` persisted (dropping only
+  `supported_in_api === false`), plus `description`, per-effort
+  `effortDescriptions`, `maxContextWindow`, and `serviceTiers`. Read-time
+  `filterVisibleCatalogModels` hides `visibility: 'hide'` models by default and
+  keeps `codex-auto-review` / `gpt-reserve` excluded unless in
+  `modelOverrides`. `registerModelDiscovery` falls back to
+  `adapter.cachedDiscoveryModels()` on network errors or timeouts
+  (`src/index.ts`).
+- **Passive usage-window header capture:** captures allowlisted non-secret
+  `x-codex-primary-*`, `x-codex-secondary-*`, and `x-ratelimit-*` headers from
+  `/v1/responses` responses into `lastUsageWindow` and
+  `AccountsStore.recordUsageWindow()` (`src/adapter.ts`, `src/store.ts`).
+- **`discover.ts` capabilities fix:** derives `textOnlyInput` and
+  `surfaceImageInput` from `SERIALIZABLE_INPUT_MODALITIES` in `src/serialize.ts`
+  (currently `textOnlyInput: true`, `surfaceImageInput: false`,
+  `fileInput: false`, `toolResultAttachmentInput: false`) and applies read-time
+  visibility filtering (`src/discover.ts`).
+
+### Settings Card & Account RPC
+
+- **Account RPC (`@Remote refreshCatalog()` & safe status):**
+  `SiwcAccountController` (`src/account-controller.ts`) and strict `zod`
+  client codecs (`src/client/account-remote.ts`) project `SafeCatalogModel[]`,
+  `catalogUpdatedAt`, and `usageWindow`, and expose `refreshCatalog()` with HTTP
+  `304` and empty-catalog guards.
+- **Settings Card (`src/client/`):** adds `serviceTier` (with 2x Fast usage-burn
+  note), `contextBudget`, `includeHiddenModels`, and validated `modelOverrides`
+  JSON editor to `SiwcConfigForm`; adds **Cache Hit %**, account-scoped **Cached
+  model catalog** table + **Refresh Catalog** button, and conditional **Observed
+  usage window** panel (hidden when `null`) to `SiwcAccountPanel`.
+
+### Live Measurements & Docs
+
+- **Live DSH session prompt-cache measurements:** **98%** at `10,353,568`
+  tokens and **97%** at `17,641,483` tokens (`17,071,616` cached, `491,419`
+  uncached); same-task Codex CLI A/B is separate (`docs/WIKI.md`, `README.md`,
+  `docs/DETAIL.md`).
+- **Workstream C live probes (`scripts/probe-v220.mjs`, non-shipped):** 1-turn
+  `service_tier: 'priority'` probe on `gpt-6.2-astra` returned HTTP `200`
+  (`1,391 ms`, `response.created` `auto`, `response.completed` `default`,
+  `x-codex-safety-buffering-enabled: true`,
+  `x-codex-safety-buffering-faster-model: gpt-6-luna`); 4-turn mid-session
+  switch probe confirmed `52.32%` warm hit on Turn 2 (`2,176 / 4,159` tokens)
+  and cold cache (`0` cached) when switching `serviceTier` (Turn 3) or `model`
+  (Turn 4).
+- **Wiki collapse & bilingual sync:** collapsed `dsh-siwc-native.wiki` to
+  `Home.md` + `Home-zh-CN.md` via `scripts/sync-wiki.mjs` (12 legacy pages
+  removed, relative links rewritten), refreshed `source_sha256` in
+  `docs/WIKI.zh-CN.md`, and added `CHANGELOG.zh-CN.md` to
+  `tests/release-artifact.test.ts`.
+
+## 2.1.0 — 2026-12-02 (Released: `v2.1.0`, npm `latest`)
+
+2.1.0 is the released baseline (`v2.1.0` tag, npm `latest`) built from the `0.2.1-rc.5` engine line.
 The `2.0.x` releases on npm shipped the rc.5 *source* under a 2.0 label; the
 engine work below (35 patches) had never been published. This release ports that
 finished tree onto `main`, extracts the host-free engine into a bundled

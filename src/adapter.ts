@@ -57,7 +57,7 @@ import { PrefixCacheTracker } from './prefix-fingerprint.ts'
 import type { PrefixCacheRecord } from './prefix-fingerprint.ts'
 import { parseSseEvents, SseIdleTimeoutError } from './sse.ts'
 import { isSignedIn, planGranted } from './store.ts'
-import type { AccountRecord, AccountsStore, CatalogModel } from './store.ts'
+import type { AccountRecord, AccountsStore, CatalogModel, UsageWindowBucket, UsageWindowSnapshot } from './store.ts'
 
 /** One user-declared metadata correction for a model id (design §2.4). */
 export interface ModelOverride {
@@ -76,6 +76,12 @@ export interface SiwcAdapterOptions {
   reasoningEffort?: string | (() => string | undefined)
   /** Per-model metadata corrections; fills catalog silences, never contradicts a disclosed fact. */
   modelOverrides?: Record<string, ModelOverride> | (() => Record<string, ModelOverride> | undefined)
+  /** Service tier preference (`'default'` omits `service_tier`; `'priority'` gates on model support). */
+  serviceTier?: 'default' | 'priority' | (() => 'default' | 'priority' | undefined)
+  /** Global context budget cap in tokens (clamped to catalog `contextWindow`). */
+  contextBudget?: number | (() => number | undefined)
+  /** Whether read-time model listing includes `visibility: 'hide'` entries. */
+  includeHiddenModels?: boolean | (() => boolean | undefined)
   /** Maximum silence between stream bytes. Defaults to two minutes. */
   streamIdleTimeoutMs?: number | (() => number | undefined)
   /** Test/embedding seam: override fetch. */
@@ -272,7 +278,81 @@ function toStreamChunk(ev: SiwcEvent): StreamChunk | undefined {
  * advertised set intersected with what the serializer carries. A silent
  * listing yields text-only as a derived floor, not a provider assertion.
  */
-function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[] {
+function isServiceTierError(rawText: string): boolean {
+  if (rawText.length === 0) return false
+  let parsed: { error?: { param?: unknown; code?: unknown; message?: unknown }; detail?: unknown } | undefined
+  try {
+    parsed = JSON.parse(rawText) as { error?: { param?: unknown; code?: unknown; message?: unknown }; detail?: unknown }
+  } catch {
+    parsed = undefined
+  }
+  if (parsed?.error?.param === 'service_tier') return true
+  const candidates = [parsed?.error?.code, parsed?.error?.message, parsed?.detail, rawText]
+  return candidates.some(v => typeof v === 'string' && /\bservice_tier\b/iu.test(v))
+}
+
+function isSecretShapedHeaderValue(value: string): boolean {
+  const trimmed = value.trim()
+  return /^(?:Bearer\s+|eyJ|sk-|oaiapp_)/iu.test(trimmed)
+}
+
+function parseHeaderNumber(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return undefined
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : undefined
+}
+
+function parseHeaderResetAt(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return undefined
+  if (/^\d+(?:\.\d+)?$/u.test(trimmed)) {
+    const sec = Number(trimmed)
+    if (Number.isFinite(sec) && sec > 0) return new Date(sec * 1000).toISOString()
+  }
+  return trimmed
+}
+
+function parseUsageWindowBucket(headers: Record<string, string>, prefix: 'x-codex-primary-' | 'x-codex-secondary-'): UsageWindowBucket | undefined {
+  const usedPercent = parseHeaderNumber(headers[`${prefix}used-percent`])
+  const windowMinutes = parseHeaderNumber(headers[`${prefix}window-minutes`])
+  const resetAfterSeconds = parseHeaderNumber(headers[`${prefix}reset-after-seconds`])
+  const resetAt = parseHeaderResetAt(headers[`${prefix}reset-at`])
+  if (usedPercent === undefined && windowMinutes === undefined && resetAfterSeconds === undefined && resetAt === undefined) {
+    return undefined
+  }
+  return {
+    ...(usedPercent !== undefined ? { usedPercent } : {}),
+    ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+    ...(resetAfterSeconds !== undefined ? { resetAfterSeconds } : {}),
+    ...(resetAt !== undefined ? { resetAt } : {}),
+  }
+}
+
+function extractUsageWindowSnapshot(headers: Headers | undefined): UsageWindowSnapshot | undefined {
+  if (headers === undefined || typeof headers.forEach !== 'function') return undefined
+  const captured: Record<string, string> = {}
+  headers.forEach((value, key) => {
+    const lowerKey = key.toLowerCase()
+    if (lowerKey === 'x-codex-turn-state') return
+    if (!/^(?:x-codex-primary-|x-codex-secondary-|x-ratelimit-)/u.test(lowerKey)) return
+    if (isSecretShapedHeaderValue(value)) return
+    captured[lowerKey] = value
+  })
+  if (Object.keys(captured).length === 0) return undefined
+  const primary = parseUsageWindowBucket(captured, 'x-codex-primary-')
+  const secondary = parseUsageWindowBucket(captured, 'x-codex-secondary-')
+  return {
+    capturedAt: new Date().toISOString(),
+    ...(primary !== undefined ? { primary } : {}),
+    ...(secondary !== undefined ? { secondary } : {}),
+    headers: captured,
+  }
+}
+
+export function derivedInputModalities(row: CatalogModel | undefined): readonly ModelModality[] {
   const advertised = row?.inputModalities?.filter(
     (modality): modality is ModelModality => modality === 'text' || modality === 'image')
   const derived = advertised?.filter(modality => SERIALIZABLE_INPUT_MODALITIES.includes(modality)) ?? []
@@ -284,12 +364,16 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
   private readonly baseUrlSource: () => string
   private readonly effortSource: () => string | undefined
   private readonly modelOverridesSource: () => Record<string, ModelOverride>
+  private readonly serviceTierSource: () => 'default' | 'priority'
+  private readonly contextBudgetSource: () => number | undefined
+  private readonly includeHiddenModelsSource: () => boolean
   private readonly streamIdleTimeoutSource: () => number
   private readonly fetchFn: typeof fetch
   private readonly prefixLog?: (record: PrefixCacheRecord) => void
   private readonly prefixTracker?: PrefixCacheTracker
   private readonly retryPolicyConfig?: RetryPolicyConfig
   private readonly client: SiwcClient
+  public lastUsageWindow?: UsageWindowSnapshot
 
   constructor(options: SiwcAdapterOptions) {
     super()
@@ -307,6 +391,19 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     this.modelOverridesSource = () => {
       const overrides = typeof options.modelOverrides === 'function' ? options.modelOverrides() : options.modelOverrides
       return overrides ?? {}
+    }
+    this.serviceTierSource = () => {
+      const tier = typeof options.serviceTier === 'function' ? options.serviceTier() : options.serviceTier
+      return tier === 'priority' ? 'priority' : 'default'
+    }
+    this.contextBudgetSource = () => {
+      return typeof options.contextBudget === 'function' ? options.contextBudget() : options.contextBudget
+    }
+    this.includeHiddenModelsSource = () => {
+      const include = typeof options.includeHiddenModels === 'function'
+        ? options.includeHiddenModels()
+        : options.includeHiddenModels
+      return include === true
     }
     this.streamIdleTimeoutSource = () => {
       const timeout = typeof options.streamIdleTimeoutMs === 'function'
@@ -337,6 +434,8 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       apiBaseUrl: this.baseUrlSource,
       defaultEffort: this.effortSource,
       modelOverrides: this.modelOverridesSource,
+      contextBudget: this.contextBudgetSource,
+      includeHiddenModels: this.includeHiddenModelsSource,
       fetchFn: this.fetchFn,
     })
   }
@@ -360,9 +459,25 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
     return this.client.refreshModels(signal)
   }
 
+  /** Read the cached catalog for offline discovery fallback without hitting the network. */
+  async cachedDiscoveryModels(): Promise<CatalogModel[]> {
+    try {
+      const account = await this.store.active()
+      return this.client.cachedCatalog(account, this.baseUrlSource()) ?? []
+    } catch {
+      return []
+    }
+  }
+
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const models = await this.client.listModels()
-    return models.map(m => ({ provider, id: m.slug, name: m.displayName, inputModalities: derivedInputModalities(m) }))
+    return models.map(m => ({
+      provider,
+      id: m.slug,
+      name: m.displayName,
+      ...(m.description !== undefined ? { description: m.description } : {}),
+      inputModalities: derivedInputModalities(m),
+    }))
   }
 
   override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
@@ -371,6 +486,7 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       provider,
       id: model,
       name: row?.displayName ?? model,
+      ...(row?.description !== undefined ? { description: row.description } : {}),
       inputModalities: derivedInputModalities(row),
       // Context capacity only when the catalog disclosed it or the user
       // declared it; a guessed window would compact real context on a
@@ -381,7 +497,11 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       systemPromptUpdate: 'in-history',
       ...(levels.length === 0 ? {} : {
         reasoning: {
-          efforts: levels.map(id => ({ id: ReasoningEffortId(id), name: id })),
+          efforts: levels.map(id => ({
+            id: ReasoningEffortId(id),
+            name: id,
+            ...(row?.effortDescriptions?.[id] !== undefined ? { description: row.effortDescriptions[id] } : {}),
+          })),
           ...(configured !== undefined && levels.includes(configured) ? { defaultEffort: ReasoningEffortId(configured) } : {}),
         },
       }),
@@ -445,11 +565,18 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
       effort = undefined
     }
     const key = replayKey(auth.account.client_id, auth.account.subject, options.model)
+    const tier: 'priority' | undefined = this.serviceTierSource() === 'priority'
+      && catalogModel?.serviceTiers?.some(t => t.id === 'priority') === true
+      && !(catalogModel?.unsupportedServiceTiers?.includes('priority'))
+      ? 'priority'
+      : undefined
     const body = serializeRequest(options, {
       reasoningEffort: effort,
       reasoningSummary: catalogModel?.supportsReasoningSummary,
       replayKey: key,
+      ...(tier !== undefined ? { serviceTier: tier } : {}),
     })
+    let activeBody = body
     /** Emit one prefix-cache instrument record (diagnostic only; no wire/stream effect).
      * The core usage keeps raw input/cached tokens; the instrument reads exactly those. */
     const emitPrefix = (usage: SiwcUsage | undefined): void => {
@@ -458,7 +585,7 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
           input_tokens: usage.inputTokens,
           input_tokens_details: { cached_tokens: usage.cachedInputTokens },
         }
-        this.prefixLog(this.prefixTracker.observe(body, prefixUsage))
+        this.prefixLog(this.prefixTracker.observe(activeBody, prefixUsage))
       }
     }
 
@@ -521,7 +648,64 @@ export class ChatGptSiwcAdapter extends LlmAdapter {
         }
       }
     }
+    if (tier === 'priority' && response.status === 400 && !options.signal?.aborted) {
+      let rawText = ''
+      if (typeof response.clone === 'function') {
+        rawText = await response.clone().text().catch(() => '')
+      } else {
+        rawText = await response.text().catch(() => '')
+        if (!isServiceTierError(rawText) && response.bodyUsed) {
+          try {
+            response = new Response(rawText, { status: response.status, headers: response.headers })
+          } catch {
+            response = { status: response.status, headers: response.headers, text: async () => rawText } as unknown as Response
+          }
+        }
+      }
+      if (isServiceTierError(rawText)) {
+        await response.body?.cancel().catch(() => undefined)
+        try {
+          const targetClientId = auth.account.client_id
+          const targetSubject = auth.account.subject
+          await this.store.modify((doc) => {
+            const acc = doc.accounts[targetClientId]
+            if (!acc || acc.subject !== targetSubject || !Array.isArray(acc.models)) return
+            const modelRow = acc.models.find(m => m.slug === options.model)
+            if (!modelRow) return
+            const prev = modelRow.unsupportedServiceTiers ?? []
+            if (!prev.includes('priority')) {
+              modelRow.unsupportedServiceTiers = [...prev, 'priority']
+            }
+          })
+        } catch {
+          // Best-effort persistence: never mask the one-shot fallback retry.
+        }
+        const { service_tier: _drop, ...retryBody } = body
+        activeBody = retryBody
+        const tierRetryAdmission = new AbortController()
+        const tierRetryDeadline = setTimeout(() => tierRetryAdmission.abort(), admissionMs)
+        try {
+          response = await this.fetchFn(
+            requestUrl,
+            this.client.buildRequestInit(retryBody, auth.accessToken, composeSignal(options.signal, tierRetryAdmission.signal)),
+          )
+        } catch (err) {
+          if (options.signal?.aborted) {
+            yield finishAborted()
+            return
+          }
+          throw preHeaderFailure(err, tierRetryAdmission.signal.aborted, admissionMs)
+        } finally {
+          clearTimeout(tierRetryDeadline)
+        }
+      }
+    }
     if (!response.ok) throw admissionFailureToLlm(await this.client.admissionFailure(response))
+    const usageWindowSnapshot = extractUsageWindowSnapshot(response.headers)
+    if (usageWindowSnapshot !== undefined) {
+      this.lastUsageWindow = usageWindowSnapshot
+      void this.store.recordUsageWindow?.(auth.account, usageWindowSnapshot)?.catch(() => undefined)
+    }
     // The provider accepted the request and then sent no body at all. That is a
     // malformed response, not a refused admission, and it is not retryable.
     if (response.body === null) throw new LlmError('the Responses API returned no stream body', 'MALFORMED_RESPONSE')

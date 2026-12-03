@@ -164,3 +164,16 @@ describe('serializeRequest rethrows core SiwcError as host LlmError', () => {
     expect(serializeRequest(base)).toEqual(buildResponsesRequest({ model: 'gpt-test', items: [{ role: 'user', id: 'u1', parts: [{ kind: 'text', text: 'hi' }] }] }))
   })
 })
+
+
+describe('buildResponsesRequest serviceTier', () => {
+  it('omits service_tier own property by default and emits service_tier:priority only when requested', () => {
+    const withoutTier = buildResponsesRequest({ model: 'm', items: [userItem('u1', 'hi')] })
+    expect(Object.hasOwn(withoutTier, 'service_tier')).toBe(false)
+
+    const withPriority = buildResponsesRequest({ model: 'm', items: [userItem('u1', 'hi')], serviceTier: 'priority' })
+    expect(withPriority.service_tier).toBe('priority')
+    const { service_tier: _drop, ...stripped } = withPriority
+    expect(stripped).toEqual(withoutTier)
+  })
+})

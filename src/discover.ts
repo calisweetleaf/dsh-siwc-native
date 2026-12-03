@@ -10,6 +10,7 @@
  * @module dsh-chatgpt-siwc/discover
  */
 
+import { filterVisibleCatalogModels, mergeCatalogModels } from 'siwc-core/catalog'
 import { DEFAULT_AGENT_NAME_HINT, PREFERRED_CALLBACK_PORT } from 'siwc-core/constants'
 import { SiwcError } from 'siwc-core/errors'
 import type { Locale } from 'siwc-core/i18n'
@@ -17,6 +18,7 @@ import type { CatalogModel, SiwcAccountsStore } from 'siwc-core/store-types'
 import { doctorReport, loadedIdentity } from './doctor.ts'
 import { ensureAccessToken, fetchModels, modelCatalogEndpoint } from './oauth.ts'
 import { AccountsStore, isSignedIn, planGranted } from './store.ts'
+import { SERIALIZABLE_INPUT_MODALITIES } from './serialize.ts'
 
 /** Canonical DSH tool name for inspecting this plugin and its models. */
 export const SIWC_DISCOVERY_TOOL_NAME = 'siwc_discover'
@@ -70,6 +72,9 @@ export interface SiwcDiscoveryReport {
     systemPromptUpdate: string
     encryptedReasoningReplay: boolean
     textOnlyInput: boolean
+    surfaceImageInput: boolean
+    fileInput: boolean
+    toolResultAttachmentInput: boolean
   }
   diagnostics: {
     lockHeld: boolean
@@ -92,6 +97,8 @@ export interface SiwcDiscoveryOptions {
   adapter?: SiwcCatalogRefresher
   action?: SiwcDiscoveryAction
   refresh?: boolean
+  includeHiddenModels?: boolean
+  modelOverrides?: Readonly<Record<string, unknown>>
   lang?: Locale
   signal?: AbortSignal
 }
@@ -262,8 +269,21 @@ export const SIWC_DISCOVERY_OUTPUT_SCHEMA: SiwcJsonSchemaNode = {
         systemPromptUpdate: { type: 'string' },
         encryptedReasoningReplay: { type: 'boolean' },
         textOnlyInput: { type: 'boolean' },
+        surfaceImageInput: { type: 'boolean' },
+        fileInput: { type: 'boolean' },
+        toolResultAttachmentInput: { type: 'boolean' },
       },
-      required: ['storeFalse', 'stream', 'sessionAffinityHeader', 'systemPromptUpdate', 'encryptedReasoningReplay', 'textOnlyInput'],
+      required: [
+        'storeFalse',
+        'stream',
+        'sessionAffinityHeader',
+        'systemPromptUpdate',
+        'encryptedReasoningReplay',
+        'textOnlyInput',
+        'surfaceImageInput',
+        'fileInput',
+        'toolResultAttachmentInput',
+      ],
       additionalProperties: false,
     },
     diagnostics: {
@@ -344,8 +364,9 @@ async function refreshDirect(
   if (fetched.models.length === 0 && (account.models?.length ?? 0) > 0) {
     return account.models!
   }
-  await store.saveModels(account, endpoint, fetched.models, { etag: fetched.etag })
-  return fetched.models
+  const merged = mergeCatalogModels(account.models, fetched.models)
+  await store.saveModels(account, endpoint, merged, { etag: fetched.etag })
+  return merged
 }
 
 function buildSummary(input: {
@@ -461,7 +482,10 @@ export async function discoverSiwc(options: SiwcDiscoveryOptions = {}): Promise<
         const updatedActive = await store.active().catch(() => active)
         modelSource = 'live'
         modelUpdatedAt = isoFromEpochMs(updatedActive?.modelsFetchedAt) ?? new Date().toISOString()
-        modelItems = liveModels.map(toModelItem)
+        modelItems = filterVisibleCatalogModels(liveModels, {
+          includeHiddenModels: options.includeHiddenModels,
+          modelOverrides: options.modelOverrides,
+        }).map(toModelItem)
       } catch (error: unknown) {
         if (signal?.aborted) throwIfAborted(signal)
         const note = sanitizeNote(error)
@@ -470,7 +494,10 @@ export async function discoverSiwc(options: SiwcDiscoveryOptions = {}): Promise<
         if (cachedModels.length > 0) {
           modelSource = 'cache'
           modelUpdatedAt = isoFromEpochMs(active?.modelsFetchedAt)
-          modelItems = cachedModels.map(toModelItem)
+          modelItems = filterVisibleCatalogModels(cachedModels, {
+            includeHiddenModels: options.includeHiddenModels,
+            modelOverrides: options.modelOverrides,
+          }).map(toModelItem)
         }
       }
     } else {
@@ -487,7 +514,10 @@ export async function discoverSiwc(options: SiwcDiscoveryOptions = {}): Promise<
       if (cachedModels.length > 0) {
         modelSource = 'cache'
         modelUpdatedAt = isoFromEpochMs(active?.modelsFetchedAt)
-        modelItems = cachedModels.map(toModelItem)
+        modelItems = filterVisibleCatalogModels(cachedModels, {
+          includeHiddenModels: options.includeHiddenModels,
+          modelOverrides: options.modelOverrides,
+        }).map(toModelItem)
       }
     }
   }
@@ -532,7 +562,11 @@ export async function discoverSiwc(options: SiwcDiscoveryOptions = {}): Promise<
       sessionAffinityHeader: 'session-id',
       systemPromptUpdate: 'in-history',
       encryptedReasoningReplay: true,
-      textOnlyInput: true,
+      // Derived from what the serializer can actually carry, never a static claim.
+      textOnlyInput: !SERIALIZABLE_INPUT_MODALITIES.includes('image'),
+      surfaceImageInput: SERIALIZABLE_INPUT_MODALITIES.includes('image'),
+      fileInput: false,
+      toolResultAttachmentInput: false,
     },
     diagnostics: {
       lockHeld,

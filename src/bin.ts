@@ -22,6 +22,7 @@
  * @module dsh-chatgpt-siwc/bin
  */
 
+import { filterVisibleCatalogModels, mergeCatalogModels } from 'siwc-core/catalog'
 import { DEFAULT_AGENT_NAME_HINT } from 'siwc-core/constants'
 import { localizeError, SiwcError } from 'siwc-core/errors'
 import type { Locale } from 'siwc-core/i18n'
@@ -92,9 +93,9 @@ async function main(argv: string[]): Promise<void> {
       const fetched = await fetchModels(accessToken)
       // Never cache an empty catalog over non-empty last-good rows.
       const keepLastGood = fetched.models.length === 0 && (account.models?.length ?? 0) > 0
-      if (!keepLastGood) await store.saveModels(account, modelCatalogEndpoint(), fetched.models, { etag: fetched.etag })
-      const models = keepLastGood ? account.models! : fetched.models
-      for (const model of models) console.log(`${model.slug}\t${model.displayName}\t${model.reasoningEfforts?.join(',') ?? '-'}`)
+      const models = keepLastGood ? account.models! : mergeCatalogModels(account.models, fetched.models)
+      if (!keepLastGood) await store.saveModels(account, modelCatalogEndpoint(), models, { etag: fetched.etag })
+      for (const model of filterVisibleCatalogModels(models)) console.log(`${model.slug}	${model.displayName}	${model.reasoningEfforts?.join(',') ?? '-'}`)
       break
     }
     case 'logout': {

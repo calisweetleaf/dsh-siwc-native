@@ -154,3 +154,57 @@ describe('SiwcCardController staged form', () => {
     expect(card.state().provider.text).toBe('chatgpt')
   })
 })
+
+
+describe('SiwcCardController v2.2.0 controls (D7)', () => {
+  it('stages, validates, saves, and resets serviceTier, contextBudget, includeHiddenModels, and modelOverrides', async () => {
+    const card = cardWith({ provider: 'chatgpt', agentNameHint: 'DeepSeek Harness' }, {})
+    expect(card.state().serviceTier.text).toBe('')
+    expect(card.state().contextBudget.text).toBe('')
+    expect(card.state().includeHiddenModels.text).toBe('false')
+    expect(card.state().modelOverrides.text).toBe('')
+
+    card.actions().edit('serviceTier', 'priority')
+    card.actions().edit('contextBudget', '272000')
+    card.actions().edit('includeHiddenModels', 'true')
+    card.actions().edit('modelOverrides', JSON.stringify({ 'gpt-6.2': { contextWindow: 128000, efforts: ['low', 'high'] } }))
+    expect(card.state().dirty).toBe(true)
+    expect(card.state().invalid).toBe(false)
+
+    card.actions().save()
+    await settleSave(card)
+    expect(card.scope.getSnapshot().value).toMatchObject({
+      serviceTier: 'priority',
+      contextBudget: 272000,
+      includeHiddenModels: true,
+      modelOverrides: { 'gpt-6.2': { contextWindow: 128000, efforts: ['low', 'high'] } },
+    })
+    expect(card.state().modelOverrides.overridden).toBe(true)
+
+    // Invalid inputs block save
+    for (const [field, bad] of [
+      ['serviceTier', 'turbo'],
+      ['contextBudget', '0'],
+      ['contextBudget', 'abc'],
+      ['includeHiddenModels', 'maybe'],
+      ['modelOverrides', '{bad json'],
+      ['modelOverrides', '[]'],
+      ['modelOverrides', '{"m":{"unknownKey":1}}'],
+      ['modelOverrides', '{"m":{"efforts":["mega"]}}'],
+      ['modelOverrides', '{"m":{"contextWindow":0}}'],
+    ] as const) {
+      card.actions().edit(field, bad)
+      expect(card.state()[field].invalid, `${field}=${bad}`).toBe(true)
+      expect(card.state().invalid).toBe(true)
+    }
+    card.actions().discard()
+    expect(card.state().invalid).toBe(false)
+
+    // Empty modelOverrides clears user layer
+    card.actions().edit('modelOverrides', '')
+    card.actions().save()
+    await settleSave(card)
+    expect(card.state().modelOverrides.overridden).toBe(false)
+    expect('modelOverrides' in (card.scope.getSnapshot().user as object)).toBe(false)
+  })
+})

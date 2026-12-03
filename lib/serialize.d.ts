@@ -72,4 +72,5 @@ export declare function serializeRequest(options: GenerateOptions, defaults?: {
     reasoningEffort?: string;
     reasoningSummary?: boolean;
     replayKey?: string;
+    serviceTier?: 'default' | 'priority';
 }): ResponsesRequest;

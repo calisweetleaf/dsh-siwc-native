@@ -13,7 +13,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { useEffect, useRef } from 'react'
 import { MANAGE_USAGE_URL, RESPONSES_EFFORTS } from 'siwc-core/constants'
 import type { SiwcCardActions } from './card-form.ts'
-import type { SiwcCardFace, SiwcCardState } from './controller.ts'
+import { SERVICE_TIER_OPTIONS, type SiwcCardFace, type SiwcCardState } from './controller.ts'
 import { errorLocaleKey, type SiwcCardLocaleKey } from './locales.ts'
 
 /** Props the renderer binds for this card. */
@@ -62,7 +62,59 @@ export function SiwcAccountPanel({ t, state, face }: { t: T; state: import('./ac
     {state.loading ? <p role="status">{t('loading')}</p> : null}
     {status?.signedIn ? <div className="siwc-account-identity"><strong>{status.account?.name || status.account?.email || t('connected')}</strong>{status.account?.email && status.account.name ? <span>{status.account.email}</span> : null}<span>{status.account?.planGranted ? t('planReady') : t('planMissing')}</span></div> : null}
 
-    {status?.signedIn && status.account?.usage ? <p className="siwc-account-usage">{t('localBurn', { requests: status.account.usage.requests, input: status.account.usage.inputTokens, cached: status.account.usage.cacheReadTokens, output: status.account.usage.outputTokens })} <span>{t('localBurnNote')}</span> <a href={MANAGE_USAGE_URL} target="_blank" rel="noreferrer">{t('manageUsage')}</a></p> : null}
+    {status?.signedIn && status.account?.usage ? (() => {
+      const usage = status.account.usage
+      const totalInput = usage.inputTokens + usage.cacheReadTokens
+      const cacheHitPct = totalInput > 0 ? Math.round((usage.cacheReadTokens / totalInput) * 100) : 0
+      return (
+        <p className="siwc-account-usage">
+          {t('localBurn', { requests: usage.requests, input: usage.inputTokens, cached: usage.cacheReadTokens, output: usage.outputTokens })}{' '}
+          <span className="siwc-cache-hit">{t('cacheHitRate', { pct: cacheHitPct })}</span>{' '}
+          <span>{t('localBurnNote')}</span>{' '}
+          <a href={MANAGE_USAGE_URL} target="_blank" rel="noreferrer">{t('manageUsage')}</a>
+        </p>
+      )
+    })() : null}
+    {status?.signedIn && status.account?.usageWindow != null ? <UsageWindowPanel t={t} window={status.account.usageWindow} /> : null}
+    {status?.signedIn && status.account?.planGranted ? (
+      <div className="siwc-catalog">
+        <div className="siwc-catalog-head">
+          <div>
+            <strong>{t('catalogTitle')}</strong>
+            {status.account.catalogUpdatedAt ? <span className="siwc-catalog-updated"> · {t('catalogUpdatedAt', { time: new Date(status.account.catalogUpdatedAt).toLocaleString() })}</span> : null}
+          </div>
+          <button type="button" onClick={face.refreshCatalog} disabled={state.loading || state.busy}>{t('refreshCatalog')}</button>
+        </div>
+        {status.account.catalog && status.account.catalog.length > 0 ? (
+          <table className="siwc-catalog-table">
+            <thead>
+              <tr>
+                <th>{t('catalogColModel')}</th>
+                <th>{t('catalogColContext')}</th>
+                <th>{t('catalogColMaxContext')}</th>
+                <th>{t('catalogColEfforts')}</th>
+                <th>{t('catalogColTier')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {status.account.catalog.map(model => (
+                <tr key={model.slug}>
+                  <td><code>{model.slug}</code>{model.displayName !== model.slug ? ` (${model.displayName})` : ''}</td>
+                  <td>{model.contextWindow !== undefined ? model.contextWindow.toLocaleString() : '—'}</td>
+                  <td>{model.maxContextWindow !== undefined ? model.maxContextWindow.toLocaleString() : '—'}</td>
+                  <td>{model.efforts.length > 0 ? model.efforts.join(', ') : '—'}</td>
+                  <td>
+                    {model.fastAvailable ? <span className="siwc-tier-badge">{t('catalogFastBadge')}</span> : null}
+                    {model.visibility === 'hide' ? <span className="siwc-hidden-badge">{t('catalogHiddenBadge')}</span> : null}
+                    {!model.fastAvailable && model.visibility !== 'hide' ? '—' : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="siwc-catalog-empty">{t('catalogEmpty')}</p>}
+      </div>
+    ) : null}
     {pending ? <div className="siwc-account-pending"><p>{t('waitingForSignIn')}</p>{status?.attempt?.authorizationUrl ? <a href={status.attempt.authorizationUrl} target="_blank" rel="noreferrer">{t('openSignIn')}</a> : null}<button type="button" onClick={face.cancel} disabled={state.busy}>{t('cancelSignIn')}</button></div> : null}
     {status?.attempt?.phase === 'failed' && !state.message && !state.messageKey ? <p role="alert" className="siwc-account-error">{failure ? t(errorLocaleKey(failure.key), failure.params) : t('signInFailed')}</p> : null}
     {status?.attempt?.phase === 'failed' && status.attempt.stage ? <p className="siwc-account-stage">{t('failedAt', { stage: t(stageKey(status.attempt.stage)) })}{status.attempt.code ? ` · ${status.attempt.code}` : ''}</p> : null}
@@ -123,6 +175,60 @@ function SiwcConfigForm(props: { t: T; state: SiwcCardState; face: SiwcCardActio
         invalidLabel={t('invalidText')}
         onEdit={text => { props.face.edit('reasoningEffort', text) }}
         onReset={() => { props.face.resetField('reasoningEffort') }}
+      />
+      <SelectField
+        id="dsh-siwc-service-tier"
+        label={t('serviceTierLabel')}
+        hint={t('serviceTierHint')}
+        defaultLabel={t('serviceTierDefault')}
+        options={SERVICE_TIER_OPTIONS}
+        optionLabels={{
+          default: t('serviceTierOptionDefault'),
+          priority: t('serviceTierOptionPriority'),
+        }}
+        state={state.serviceTier}
+        disabled={disabled}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidText')}
+        onEdit={text => { props.face.edit('serviceTier', text) }}
+        onReset={() => { props.face.resetField('serviceTier') }}
+      />
+      <ValueField
+        id="dsh-siwc-context-budget"
+        label={t('contextBudgetLabel')}
+        hint={t('contextBudgetHint')}
+        state={state.contextBudget}
+        disabled={disabled}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidContextBudget')}
+        onEdit={text => { props.face.edit('contextBudget', text) }}
+        onReset={() => { props.face.resetField('contextBudget') }}
+      />
+      <BooleanField
+        id="dsh-siwc-include-hidden"
+        label={t('includeHiddenModelsLabel')}
+        hint={t('includeHiddenModelsHint')}
+        state={state.includeHiddenModels}
+        disabled={disabled}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidText')}
+        onEdit={text => { props.face.edit('includeHiddenModels', text) }}
+        onReset={() => { props.face.resetField('includeHiddenModels') }}
+      />
+      <TextareaField
+        id="dsh-siwc-model-overrides"
+        label={t('modelOverridesLabel')}
+        hint={t('modelOverridesHint')}
+        state={state.modelOverrides}
+        disabled={disabled}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidModelOverrides')}
+        onEdit={text => { props.face.edit('modelOverrides', text) }}
+        onReset={() => { props.face.resetField('modelOverrides') }}
       />
       <ValueField
         id="dsh-siwc-api-base"
@@ -226,6 +332,8 @@ function SelectField(props: FieldControlProps & {
   defaultLabel: string
   /** The values this field accepts. */
   options: readonly string[]
+  /** Optional display labels keyed by option value. */
+  optionLabels?: Readonly<Record<string, string>>
 }) {
   const text = props.state.text
   return (
@@ -252,7 +360,7 @@ function SelectField(props: FieldControlProps & {
         onChange={event => { props.onEdit(event.target.value) }}
       >
         <option value="">{props.defaultLabel}</option>
-        {props.options.map(option => <option key={option} value={option}>{option}</option>)}
+        {props.options.map(option => <option key={option} value={option}>{props.optionLabels?.[option] ?? option}</option>)}
         {text !== '' && !props.options.includes(text)
           ? <option value={text}>{text}</option>
           : null}
@@ -260,6 +368,101 @@ function SelectField(props: FieldControlProps & {
       <p className={props.state.invalid ? 'siwc-invalid' : 'siwc-hint'}>
         {props.state.invalid ? props.invalidLabel : props.hint}
       </p>
+    </div>
+  )
+}
+
+/** A staged boolean toggle field. */
+function BooleanField(props: FieldControlProps) {
+  const checked = props.state.text === 'true'
+  return (
+    <div className="siwc-field">
+      <div className="siwc-head">
+        <label className="siwc-label siwc-toggle" htmlFor={props.id}>
+          <input
+            id={props.id}
+            type="checkbox"
+            checked={checked}
+            disabled={props.disabled}
+            onChange={event => { props.onEdit(event.target.checked ? 'true' : 'false') }}
+          />
+          <span>{props.label}</span>
+        </label>
+        {props.state.overridden
+          ? (
+            <span className="siwc-badges">
+              <span className="siwc-badge">{props.overriddenLabel}</span>
+              <button type="button" className="siwc-reset" disabled={props.disabled} onClick={props.onReset}>
+                {props.resetLabel}
+              </button>
+            </span>
+          )
+          : null}
+      </div>
+      <p className={props.state.invalid ? 'siwc-invalid' : 'siwc-hint'}>
+        {props.state.invalid ? props.invalidLabel : props.hint}
+      </p>
+    </div>
+  )
+}
+
+/** A staged JSON textarea field with validation and reset. */
+function TextareaField(props: FieldControlProps) {
+  return (
+    <div className="siwc-field">
+      <div className="siwc-head">
+        <label className="siwc-label" htmlFor={props.id}>{props.label}</label>
+        {props.state.overridden
+          ? (
+            <span className="siwc-badges">
+              <span className="siwc-badge">{props.overriddenLabel}</span>
+              <button type="button" className="siwc-reset" disabled={props.disabled} onClick={props.onReset}>
+                {props.resetLabel}
+              </button>
+            </span>
+          )
+          : null}
+      </div>
+      <textarea
+        id={props.id}
+        className="siwc-textarea"
+        rows={4}
+        {...props.state.invalid ? { 'aria-invalid': true } : {}}
+        value={props.state.text}
+        disabled={props.disabled}
+        onChange={event => { props.onEdit(event.target.value) }}
+      />
+      <p className={props.state.invalid ? 'siwc-invalid' : 'siwc-hint'}>
+        {props.state.invalid ? props.invalidLabel : props.hint}
+      </p>
+    </div>
+  )
+}
+
+function formatBucketSummary(t: T, bucket: { usedPercent?: number; windowMinutes?: number; resetAfterSeconds?: number; resetAt?: string }): string {
+  const parts: string[] = []
+  if (bucket.usedPercent !== undefined) parts.push(t('usageWindowUsed', { pct: Math.round(bucket.usedPercent) }))
+  if (bucket.windowMinutes !== undefined) parts.push(t('usageWindowMinutes', { minutes: bucket.windowMinutes }))
+  if (bucket.resetAfterSeconds !== undefined) parts.push(t('usageWindowReset', { seconds: bucket.resetAfterSeconds }))
+  else if (bucket.resetAt !== undefined) parts.push(bucket.resetAt)
+  return parts.join(' · ') || '—'
+}
+
+function UsageWindowPanel({ t, window: win }: { t: T; window: NonNullable<NonNullable<import('siwc-core/account-types').SiwcAccountStatus['account']>['usageWindow']> }) {
+  const headerEntries = Object.entries(win.headers)
+  return (
+    <div className="siwc-usage-window">
+      <div className="siwc-usage-window-head">
+        <strong>{t('usageWindowTitle')}</strong>
+        <span>{t('usageWindowCaptured', { time: new Date(win.capturedAt).toLocaleString() })}</span>
+      </div>
+      <div className="siwc-usage-window-grid">
+        {win.primary ? <div><span>{t('usageWindowPrimary')}:</span> <span>{formatBucketSummary(t, win.primary)}</span></div> : null}
+        {win.secondary ? <div><span>{t('usageWindowSecondary')}:</span> <span>{formatBucketSummary(t, win.secondary)}</span></div> : null}
+        {!win.primary && !win.secondary && headerEntries.length > 0
+          ? headerEntries.map(([k, v]) => <div key={k}><code>{k}</code> <span>{v}</span></div>)
+          : null}
+      </div>
     </div>
   )
 }

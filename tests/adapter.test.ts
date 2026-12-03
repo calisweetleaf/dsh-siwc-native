@@ -525,22 +525,70 @@ describe('catalog capacity declarations', () => {
   })
 })
 
-describe('modelOverrides (user metadata corrections)', () => {
-  it('fills contextWindow only when the catalog is silent', async () => {
+describe('modelOverrides & contextBudget (user metadata and clamping)', () => {
+  it('gives modelOverrides precedence over contextBudget and catalog, clamped <= catalog contextWindow', async () => {
     const store = await signedInStore()
     const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ models: [
-      { slug: 'sized-model', visibility: 'list', context_window: 272000 },
+      { slug: 'sized-model', visibility: 'list', context_window: 272000, max_context_window: 872000 },
+      { slug: 'clamped-model', visibility: 'list', context_window: 272000, max_context_window: 872000 },
+      { slug: 'budget-model', visibility: 'list', context_window: 500000 },
       { slug: 'unsized-model', visibility: 'list' },
     ] }))
-    const adapter = new ChatGptSiwcAdapter({ store, fetchFn, modelOverrides: {
-      'sized-model': { contextWindow: 111 },
-      'unsized-model': { contextWindow: 222 },
-      'uncataloged-model': { contextWindow: 333 },
-    } })
+    const adapter = new ChatGptSiwcAdapter({
+      store,
+      fetchFn,
+      contextBudget: 300000,
+      modelOverrides: {
+        'sized-model': { contextWindow: 111 },
+        'clamped-model': { contextWindow: 500000 },
+        'unsized-model': { contextWindow: 222 },
+        'uncataloged-model': { contextWindow: 333 },
+      },
+    })
     await adapter.refreshModelCatalog()
-    expect((await adapter.resolveModel('chatgpt', 'sized-model')).context).toEqual({ contextWindow: 272000 })
+    expect((await adapter.resolveModel('chatgpt', 'sized-model')).context).toEqual({ contextWindow: 111 })
+    expect((await adapter.resolveModel('chatgpt', 'clamped-model')).context).toEqual({ contextWindow: 272000 })
+    expect((await adapter.resolveModel('chatgpt', 'budget-model')).context).toEqual({ contextWindow: 300000 })
     expect((await adapter.resolveModel('chatgpt', 'unsized-model')).context).toEqual({ contextWindow: 222 })
     expect((await adapter.resolveModel('chatgpt', 'uncataloged-model')).context).toEqual({ contextWindow: 333 })
+  })
+
+  it('passes description and effortDescriptions through listModels/resolveModel without exposing maxContextWindow', async () => {
+    const store = await signedInStore()
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ models: [
+      {
+        slug: 'rich-model',
+        display_name: 'Rich Model',
+        visibility: 'list',
+        description: 'Flagship reasoning model',
+        context_window: 272000,
+        max_context_window: 872000,
+        supported_reasoning_levels: [
+          { effort: 'low', description: 'Fast pass' },
+          { effort: 'high', description: 'Thorough pass' },
+        ],
+      },
+    ] }))
+    const adapter = new ChatGptSiwcAdapter({ store, fetchFn })
+    const listed = await adapter.listModels('chatgpt')
+    expect(listed).toEqual([
+      {
+        provider: 'chatgpt',
+        id: 'rich-model',
+        name: 'Rich Model',
+        description: 'Flagship reasoning model',
+        inputModalities: ['text'],
+      },
+    ])
+    expect('context' in listed[0]!).toBe(false)
+    expect('maxContextWindow' in listed[0]!).toBe(false)
+    const resolved = await adapter.resolveModel('chatgpt', 'rich-model')
+    expect(resolved.description).toBe('Flagship reasoning model')
+    expect(resolved.context).toEqual({ contextWindow: 272000 })
+    expect(resolved.reasoning?.efforts).toEqual([
+      { id: 'low', name: 'low', description: 'Fast pass' },
+      { id: 'high', name: 'high', description: 'Thorough pass' },
+    ])
   })
 
   it('fills efforts only when the catalog is silent, filtered to the known vocabulary', async () => {
@@ -617,5 +665,208 @@ describe('local spend meter', () => {
     expect(chunks.some(chunk => chunk.type === 'usage')).toBe(true)
     expect(chunks[chunks.length - 1]!.type).toBe('finish')
     await settle()
+  })
+})
+
+
+describe('serviceTier gating, 400 fallback, 401 ordering, and passive usage headers', () => {
+  const catalogWithTier = async (store: Awaited<ReturnType<typeof signedInStore>>, withPriority: boolean) => {
+    const account = (await store.active())!
+    await store.saveModels(account, 'https://api.openai.com/v1/models', [{
+      slug: 'gpt-test',
+      displayName: 'GPT Test',
+      visibility: 'list',
+      ...(withPriority ? { serviceTiers: [{ id: 'priority', name: 'Fast' }] } : {}),
+    }])
+  }
+
+  it('omits service_tier when serviceTier is default or model lacks priority support', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return sseResponse([sse('response.completed', {})])
+    })
+
+    const storeA = await signedInStore()
+    await catalogWithTier(storeA, true)
+    const defaultAdapter = new ChatGptSiwcAdapter({ store: storeA, serviceTier: 'default', fetchFn })
+    await collect(defaultAdapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(Object.hasOwn(bodies[0]!, 'service_tier')).toBe(false)
+
+    const storeB = await signedInStore()
+    await catalogWithTier(storeB, false)
+    const unsupportedAdapter = new ChatGptSiwcAdapter({ store: storeB, serviceTier: 'priority', fetchFn })
+    await collect(unsupportedAdapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(Object.hasOwn(bodies[1]!, 'service_tier')).toBe(false)
+  })
+
+  it('sends service_tier:priority when eligible, and on 400 service_tier drains body, persists unsupported mark across refreshes, and retries once', async () => {
+    const store = await signedInStore()
+    await catalogWithTier(store, true)
+    const cancelSpy = vi.spyOn(ReadableStream.prototype, 'cancel')
+    const bodies: Record<string, unknown>[] = []
+    let responseCall = 0
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/models')) {
+        return Response.json({ models: [{ slug: 'gpt-test', visibility: 'list', service_tiers: [{ id: 'priority' }] }] })
+      }
+      responseCall += 1
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      if (responseCall === 1) {
+        return new Response(
+          JSON.stringify({ error: { param: 'service_tier', message: 'Invalid service_tier priority' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      return sseResponse([sse('response.output_text.delta', { output_index: 0, delta: 'ok' }), sse('response.completed', {})])
+    })
+
+    const adapter = new ChatGptSiwcAdapter({ store, serviceTier: 'priority', fetchFn })
+    try {
+      const chunks = await collect(adapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+      expect(chunks.some(c => c.type === 'text-delta' && c.text === 'ok')).toBe(true)
+      expect(responseCall).toBe(2)
+      expect(bodies[0]!.service_tier).toBe('priority')
+      expect(Object.hasOwn(bodies[1]!, 'service_tier')).toBe(false)
+      expect(cancelSpy).toHaveBeenCalled()
+    } finally {
+      cancelSpy.mockRestore()
+    }
+
+    // Persisted unsupportedServiceTiers survives subsequent catalog refreshes
+    await adapter.refreshModelCatalog()
+    const storedModel = (await store.active())!.models!.find(m => m.slug === 'gpt-test')
+    expect(storedModel?.unsupportedServiceTiers).toEqual(['priority'])
+
+    // Next stream call omits service_tier upfront (1 fetch, no 400 roundtrip)
+    await collect(adapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(responseCall).toBe(3)
+    expect(Object.hasOwn(bodies[2]!, 'service_tier')).toBe(false)
+  })
+
+  it('never loops if the one-shot service_tier retry also returns 400', async () => {
+    const store = await signedInStore()
+    await catalogWithTier(store, true)
+    let calls = 0
+    const fetchFn = vi.fn<typeof fetch>(async () => {
+      calls += 1
+      return new Response(JSON.stringify({ error: { param: 'service_tier', message: 'still rejected' } }), { status: 400 })
+    })
+    const adapter = new ChatGptSiwcAdapter({ store, serviceTier: 'priority', fetchFn })
+    await expect(collect(adapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] })))
+      .rejects.toMatchObject({ code: 'HTTP_400' })
+    expect(calls).toBe(2)
+  })
+
+  it('orders 401 token refresh before 400 service_tier fallback (401 -> 400 -> 200)', async () => {
+    const store = await signedInStore()
+    await catalogWithTier(store, true)
+    const sent: { auth: string; body: Record<string, unknown> }[] = []
+    let responsesCalls = 0
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/oauth/token')) {
+        return Response.json({ access_token: 'at-refreshed', refresh_token: 'rt-2', token_type: 'bearer', expires_in: 3600, scope: 'openid offline_access chatgpt.tokens.use.direct' })
+      }
+      if (url.endsWith('/responses')) {
+        responsesCalls += 1
+        const headers = init?.headers as Record<string, string>
+        sent.push({ auth: headers.authorization, body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+        if (responsesCalls === 1) return new Response('expired', { status: 401 })
+        if (responsesCalls === 2) return new Response(JSON.stringify({ detail: 'unsupported service_tier' }), { status: 400 })
+        return sseResponse([sse('response.completed', {})])
+      }
+      return Response.json({})
+    })
+    const adapter = new ChatGptSiwcAdapter({ store, serviceTier: 'priority', fetchFn })
+    const chunks = await collect(adapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+    expect(responsesCalls).toBe(3)
+    expect(sent[0]!.auth).toBe('Bearer at-1')
+    expect(sent[0]!.body.service_tier).toBe('priority')
+    expect(sent[1]!.auth).toBe('Bearer at-refreshed')
+    expect(sent[1]!.body.service_tier).toBe('priority')
+    expect(sent[2]!.auth).toBe('Bearer at-refreshed')
+    expect(Object.hasOwn(sent[2]!.body, 'service_tier')).toBe(false)
+  })
+
+  it('retries even if store.modify fails and reconstructs non-service_tier 400 without .clone()', async () => {
+    const storeA = await signedInStore()
+    await catalogWithTier(storeA, true)
+    vi.spyOn(storeA, 'modify').mockRejectedValueOnce(new Error('disk full'))
+    let callsA = 0
+    const adapterA = new ChatGptSiwcAdapter({
+      store: storeA,
+      serviceTier: 'priority',
+      fetchFn: vi.fn<typeof fetch>(async () => {
+        callsA += 1
+        if (callsA === 1) return new Response(JSON.stringify({ error: { param: 'service_tier', message: 'bad tier' } }), { status: 400 })
+        return sseResponse([sse('response.completed', {})])
+      }),
+    })
+    const chunksA = await collect(adapterA.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(chunksA.at(-1)).toEqual({ type: 'finish', reason: { kind: 'stop' } })
+    expect(callsA).toBe(2)
+
+    const storeB = await signedInStore()
+    await catalogWithTier(storeB, true)
+    const payloadB = JSON.stringify({ error: { code: 'context_length_exceeded', message: 'too long' } })
+    let readUsed = false
+    const noCloneResponse = {
+      status: 400,
+      ok: false,
+      get bodyUsed() { return readUsed },
+      headers: new Headers({ 'x-request-id': 'req-noclone' }),
+      text: async () => { readUsed = true; return payloadB },
+    } as unknown as Response
+    const adapterB = new ChatGptSiwcAdapter({
+      store: storeB,
+      serviceTier: 'priority',
+      fetchFn: vi.fn<typeof fetch>(async () => noCloneResponse),
+    })
+    await expect(collect(adapterB.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] })))
+      .rejects.toMatchObject({ code: 'CONTEXT_WINDOW_EXCEEDED', message: 'too long' })
+  })
+
+  it('passively captures non-secret x-codex-* / x-ratelimit-* headers on 2xx and persists usageWindow', async () => {
+    const store = await signedInStore()
+    const adapter = new ChatGptSiwcAdapter({
+      store,
+      fetchFn: vi.fn<typeof fetch>(async () => {
+        const res = sseResponse([sse('response.completed', {})])
+        return new Response(res.body, {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream',
+            'x-codex-primary-used-percent': '42',
+            'x-codex-primary-window-minutes': '300',
+            'x-codex-primary-reset-after-seconds': '1800',
+            'x-codex-secondary-used-percent': '12',
+            'x-codex-secondary-reset-at': '1796200000',
+            'x-ratelimit-remaining-requests': '99',
+            'x-codex-turn-state': 'opaque-turn-state',
+            'x-ratelimit-secret-leak': 'Bearer at-1',
+          },
+        })
+      }),
+    })
+    await collect(adapter.stream({ provider: 'chatgpt', model: 'gpt-test', messages: [] }))
+    expect(adapter.lastUsageWindow).toMatchObject({
+      primary: { usedPercent: 42, windowMinutes: 300, resetAfterSeconds: 1800 },
+      secondary: { usedPercent: 12 },
+      headers: {
+        'x-codex-primary-used-percent': '42',
+        'x-codex-primary-window-minutes': '300',
+        'x-codex-primary-reset-after-seconds': '1800',
+        'x-codex-secondary-used-percent': '12',
+        'x-ratelimit-remaining-requests': '99',
+      },
+    })
+    expect(adapter.lastUsageWindow?.headers).not.toHaveProperty('x-codex-turn-state')
+    expect(adapter.lastUsageWindow?.headers).not.toHaveProperty('x-ratelimit-secret-leak')
+    await vi.waitFor(async () => {
+      expect((await store.active())?.usageWindow?.primary?.usedPercent).toBe(42)
+    })
   })
 })

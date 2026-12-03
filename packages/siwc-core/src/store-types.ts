@@ -8,7 +8,7 @@
  *
  * @module siwc-core/store-types
  */
-import type { UsageTotals } from './account-types.ts'
+import type { UsageTotals, UsageWindowSnapshot } from './account-types.ts'
 
 /** One ChatGPT account's registration + credential record (official record shape). */
 export interface AccountRecord {
@@ -44,6 +44,8 @@ export interface AccountRecord {
   modelsEtag?: string
   /** Provider-reported usage accumulated locally (a spend record, never a plan limit). */
   usage?: UsageTotals
+  /** Passive non-secret rate-limit / usage-window header snapshot captured from `/v1/responses`. */
+  usageWindow?: UsageWindowSnapshot
 }
 
 /** The accounts document. */
@@ -67,23 +69,41 @@ export interface TokenSet {
   scope?: string
 }
 
+export interface CatalogServiceTier {
+  id: string
+  name?: string
+  description?: string
+}
+
 export interface CatalogModel {
   slug: string
   displayName: string
   reasoningEfforts?: string[]
   defaultReasoningEffort?: string
   supportsReasoningSummary?: boolean
-  /** Maximum combined context in tokens — only when the listing disclosed it. */
+  /** Disclosed default context window in tokens. */
   contextWindow?: number
+  /** Disclosed max context window in tokens — recorded catalog fact ONLY; never exposed in picker or resolveModel().context. */
+  maxContextWindow?: number
   /** Input modalities the listing advertised (a raw fact, not a serialization claim). */
   inputModalities?: string[]
   /** Whether the listing says the model supports the verbosity parameter. */
   supportsVerbosity?: boolean
   /** The listing's default verbosity, when disclosed. */
   defaultVerbosity?: string
+  /** Disclosed model description. */
+  description?: string
+  /** Per-effort descriptions keyed by Responses effort id. */
+  effortDescriptions?: Record<string, string>
+  /** Disclosed service tiers (e.g. [{ id: 'priority', name, description }]). */
+  serviceTiers?: CatalogServiceTier[]
+  /** Catalog visibility (`'list'`, `'hide'`, etc.). */
+  visibility?: string
   /** The listing's picker priority, when disclosed. */
   priority?: number
-  /** The untouched `/models` row — unknown fields survive for future features. */
+  /** Local-only list of service tiers rejected by HTTP 400 (`service_tier`) for this slug; preserved across catalog merges. */
+  unsupportedServiceTiers?: string[]
+  /** The untouched `/models` row — local-only, never sent over Typert RPC. */
   raw?: Record<string, unknown>
 }
 
@@ -113,4 +133,5 @@ export interface SiwcAccountsStore {
   setActive(clientId: string): Promise<void>
   saveModels(identity: Pick<AccountRecord, 'client_id' | 'subject'>, endpoint: string, models: CatalogModel[], meta?: { fetchedAt?: number; etag?: string }): Promise<void>
   recordUsage(identity: Pick<AccountRecord, 'client_id' | 'subject'>, usage: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; reasoningTokens?: number }): Promise<void>
+  recordUsageWindow?(identity: Pick<AccountRecord, 'client_id' | 'subject'>, snapshot: UsageWindowSnapshot): Promise<void>
 }

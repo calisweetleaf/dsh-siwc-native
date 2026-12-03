@@ -54,6 +54,20 @@ why.
 - Keep English and Simplified Chinese in parity for every user-facing dictionary
   (card, errors, sign-in pages, CLI) and for the README and these docs.
 
+## Adding a language
+
+To add or extend a user-facing language:
+
+1. Update all **6 dictionary files**:
+   1. `packages/siwc-core/src/locales/errors.ts` (`errorEn` / `errorZh` — every `>= 4`-character template segment between `{placeholders}` is matched against `src/` and `packages/siwc-core/src/`)
+   2. `src/locales/cli.ts` (`cliEn` / `cliZh`, `reporterEn` / `reporterZh`)
+   3. `src/locales/pages.ts` (`pageEn` / `pageZh`)
+   4. `src/client/locales.ts` (`cardEn` / `cardZh`, plus `err*`-prefixed error keys)
+   5. `locale/en.json`
+   6. `locale/zh.json`
+2. Run `npm test` (`tests/i18n.test.ts` enforces identical keys, identical `{placeholder}` names, CJK characters on `zh`, `你` / `账户` glossary compliance, `docs/DETAIL*.md` path rules, and `README.md` / `README.zh-CN.md` section/code-fence parity).
+3. For wiki translations (`docs/WIKI.zh-CN.md`), set `source_sha256` in the header comment to the **full-bytes SHA-256** of `docs/WIKI.md` (`sha256sum docs/WIKI.md`), then run `node scripts/sync-wiki.mjs` when syncing the wiki checkout.
+
 ## Submitting changes
 
 Open a pull request against

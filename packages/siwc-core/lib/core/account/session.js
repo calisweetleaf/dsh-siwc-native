@@ -17,6 +17,7 @@
  * @module siwc-core/core/account/session
  */
 import { SiwcError } from "../../errors.js";
+import { toSafeCatalogModel } from "../../account-types.js";
 export class SiwcAccountSession {
     host;
     attempt;
@@ -26,16 +27,26 @@ export class SiwcAccountSession {
     }
     async getStatus() {
         const account = await this.host.store().active();
+        const planReady = this.host.planGranted(account);
         return {
             signedIn: this.host.isSignedIn(account),
             ...(account ? { account: {
                     ...(account.email ? { email: account.email } : {}), ...(account.name ? { name: account.name } : {}),
-                    clientId: account.client_id, scopes: [...account.scopes], planGranted: this.host.planGranted(account),
+                    clientId: account.client_id, scopes: [...account.scopes], planGranted: planReady,
                     ...(account.expires_at === undefined ? {} : { accessTokenExpiresAt: new Date(account.expires_at).toISOString() }),
                     ...(account.usage === undefined ? {} : { usage: { ...account.usage } }),
+                    ...(planReady && Array.isArray(account.models) ? { catalog: account.models.map(toSafeCatalogModel) } : {}),
+                    ...(planReady && typeof account.modelsFetchedAt === 'number' && Number.isFinite(account.modelsFetchedAt)
+                        ? { catalogUpdatedAt: new Date(account.modelsFetchedAt).toISOString() }
+                        : {}),
+                    usageWindow: account.usageWindow ?? null,
                 } } : {}),
             ...(this.attempt ? { attempt: this.publicAttempt(this.attempt) } : {}),
         };
+    }
+    async refreshCatalog() {
+        await this.host.refreshCatalog?.();
+        return this.getStatus();
     }
     async startSignIn(clientId) {
         if (this.signingOut)

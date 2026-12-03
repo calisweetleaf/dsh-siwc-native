@@ -15,7 +15,7 @@ const root = resolve(import.meta.dirname, '..')
 /** Directories whose text ships in the tarball or is read by contributors. */
 const SHIPPED_DIRS = ['src', 'packages/siwc-core/src', 'scripts', 'docs', 'locale']
 /** Root prose that ships. AGENTS.md is operator-owned and is not published. */
-const SHIPPED_ROOT_MD = ['README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'CONTRIBUTING.zh-CN.md', 'SECURITY.md', 'SECURITY.zh-CN.md', 'CHANGELOG.md']
+const SHIPPED_ROOT_MD = ['README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'CONTRIBUTING.zh-CN.md', 'SECURITY.md', 'SECURITY.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md']
 
 function walk(dir: string): string[] {
   const out: string[] = []
