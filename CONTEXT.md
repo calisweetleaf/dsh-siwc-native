@@ -28,10 +28,13 @@ workspace is a historical comparison, not a source to overlay again.
 - Release source commit `a3fb0cdf644916205eb6e2ed2ca6b7dda40fb99a` was pushed
   to canonical origin/main. A fresh clone passed locked install, typecheck,
   all 637 tests, and pack; hosted CI run `47064050407` passed on Node 22 and 24.
-- npm publication of the exact clean-clone tarball was initiated with public
-  access and tag `latest`, but is waiting for operator browser authentication.
-  The registry still reports `latest: 2.1.0`; publication is not complete.
-  Qualified tarball SHA-1: `c3f6333992a31cdde0c625b9e0b22e27823e3853`.
+- npm publication completed after operator authentication. The public registry
+  reports `latest: 2.2.0`, published at `2026-12-03T08:15:10.251Z`. The downloaded
+  registry tarball matches the qualified clean-clone artifact byte-for-byte.
+  A fresh online registry install of `dsh-chatgpt-siwc@latest` resolved 2.2.0
+  and passed plugin/discovery, bundled catalog/translator imports, and English/
+  Simplified Chinese CLI discovery against an isolated empty store.
+  Published tarball SHA-1: `c3f6333992a31cdde0c625b9e0b22e27823e3853`.
   The working-tree tarball has identical file bytes but one different local
   source permission; the clean-clone tarball is the publication artifact.
   The sibling wiki checkout is outside this repo/npm publication scope.

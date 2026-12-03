@@ -4,7 +4,7 @@
 
 **Repository:** `calisweetleaf/dsh-siwc-native` (`dsh-chatgpt-siwc`, npm package `2.2.0`, built on released `v2.1.0` / `e1b88ea`).
 **Purpose:** A DeepSeek Harness (DSH) bundle plugin and portable `siwc-core` engine that provides a clean-room Sign in with ChatGPT (SIWC) OAuth client, a provider adapter (`siwc-dsh-core`) for the public Responses API, a bilingual settings card, a token-free `siwc_discover` tool, and a bilingual CLI (`login`/`status`/`models`/`discover`/`doctor`/`logout`).
-**Current state:** `packages/siwc-core` holds the host-free, `node:*`-free portable engine (`bundleDependencies: ["siwc-core"]`), and `src/` holds the DSH integration shell, browser card (`src/client/`), and CLI. Release `2.2.0` is under pre-publish verification (Stop-Before-Publish gate: do not `git push`, `git tag`, `npm publish`, or push `.wiki` without explicit operator approval).
+**Current state:** `packages/siwc-core` holds the host-free, `node:*`-free portable engine (`bundleDependencies: ["siwc-core"]`), and `src/` holds the DSH integration shell, browser card (`src/client/`), and CLI. Release `2.2.0` is published on npm `latest`; clean-clone verification and hosted Node 22/24 CI passed (see `CONTEXT.md`). Future publication remains behind the Stop-Before-Publish gate: do not `git push`, `git tag`, `npm publish`, or push `.wiki` without explicit operator approval.
 
 ## Entry sequence
 
