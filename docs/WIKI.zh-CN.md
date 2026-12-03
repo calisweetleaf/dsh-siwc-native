@@ -16,7 +16,7 @@ If source_sha256 no longer matches WIKI.md, put the stale banner at the top unti
 
 [English](WIKI.md) | **简体中文**
 
-一个 DeepSeek Harness（DSH）插件，让你用自己的 ChatGPT Plus/Pro 套餐，通过官方 Sign in with ChatGPT（SIWC）流程提供模型调用：先动态 OAuth 注册，再用签发的 OAuth 访问令牌调用公开 Responses API。它面向想把自己的 ChatGPT 订阅——而不是 API 密钥，也不是 Codex 登录——作为 DSH 内提供方的 DSH 用户。它和同类插件不一样的地方在于：它把套餐路由当作要用代码强制执行的契约，而不是凭感觉——实时模型发现并按 slug 合并保留能力、按模型的推理力度取自目录、提示缓存行为是确定性的（`session-id` 请求头与 `prompt_cache_key` 携带相同的值、系统提示不再在对话中途重写自己、加密推理会被重放而不是重新推理），在**实时 DSH 会话中达到 97–98% 的缓存命中率**。
+一个 DeepSeek Harness（DSH）插件，让你用自己的 ChatGPT Plus/Pro 套餐，通过官方 Sign in with ChatGPT（SIWC）流程提供模型调用：先动态 OAuth 注册，再用签发的 OAuth 访问令牌调用公开 Responses API。它面向想把自己的 ChatGPT 订阅——而不是 API 密钥，也不是 Codex 登录——作为 DSH 内提供方的 DSH 用户。它和同类插件不一样的地方在于：它把套餐路由当作要用代码强制执行的契约，而不是凭感觉——实时模型发现并按 slug 合并保留能力、按模型的推理力度取自目录、提示缓存行为是确定性的（`session-id` 请求头与 `prompt_cache_key` 携带相同的值、系统提示不再在对话中途重写自己、加密推理会被重放而不是重新推理），在**实时 DSH 会话中达到 96.8–98% 的缓存命中率**。
 
 | | |
 | --- | --- |
@@ -53,7 +53,7 @@ DSH 是一个宿主框架，不提供模型。要在 DSH 里用 ChatGPT 模型�
 
 | 问题 | 常见做法 | dsh-chatgpt-siwc 的做法 | 证据 |
 | --- | --- | --- | --- |
-| 套餐路由悄悄烧掉 token | 只在请求体里发 `prompt_cache_key`，以为后端会按它路由 | 同时发一个携带相同值的 `session-id` 请求头，因为后端是按请求头、而不是按请求体键来固定缓存亲和性的 | `packages/siwc-core/src/core/engine/client.ts`（`buildRequestInit`）；`tests/prompt-cache.test.ts`；实时 DSH 会话：**10,353,568** tokens 时 **98%**，**17,641,483** tokens 时 **97%** |
+| 套餐路由悄悄烧掉 token | 只在请求体里发 `prompt_cache_key`，以为后端会按它路由 | 同时发一个携带相同值的 `session-id` 请求头，因为后端是按请求头、而不是按请求体键来固定缓存亲和性的 | `packages/siwc-core/src/core/engine/client.ts`（`buildRequestInit`）；`tests/prompt-cache.test.ts`；实时 DSH 会话：**10,353,568** tokens 时 **98%**，**17,641,483** tokens 时 **96.8%** |
 | 系统提示每轮重写自己，缓存全废 | 把每条系统消息都折进 `instructions` | 声明 `systemPromptUpdate: 'in-history'`；只有开头的系统消息成为 `instructions`，后面的在原位保留为 developer 消息 | `src/adapter.ts`（`resolveModel`）；`src/serialize.ts`；`tests/prompt-cache.test.ts`（“keeps a mid-conversation system prompt in place instead of rewriting instructions”） |
 | 每次工具往返后模型都从头重新推理 | `store: false` 且不重放 | 请求 `reasoning.encrypted_content`，把已完成的推理项在工具调用前重放，按账户 + 模型做键 | `src/serialize.ts`（`replayKey`、`replayBlocksFor`）；`tests/prompt-cache.test.ts`（“round-trips encrypted reasoning through the host assembler and replays it before the tool call”） |
 | 静态模型列表过时；瘦刷新抹掉能力字段 | 写死模型和力度，或刷新时直接覆盖目录 | 实时 `GET /v1/models` 并按 slug 合并（`mergeCatalogModels`），保留已有能力与本地 `unsupportedServiceTiers`，支持离线回退与读取时可见性/工具模型过滤 | `packages/siwc-core/src/catalog.ts`；`src/oauth.ts`（`fetchModels`）；`src/index.ts`（`registerModelDiscovery`） |
@@ -284,7 +284,7 @@ npm pack --dry-run               # 应包含 node_modules/siwc-core 与 lib/disc
 
 | 指标 | 数值 | 环境 | 复现 |
 | --- | --- | --- | --- |
-| 实时 DSH 会话提示缓存命中率（本插件） | **10,353,568** tokens 时 **98%**；**17,641,483** tokens 时 **97%**（**17,071,616** 命中缓存，**491,419** 未命中） | 在 `api.openai.com/v1/responses` 上运行 `dsh-chatgpt-siwc` 的实时 DSH 会话实测（同任务 Codex CLI A/B 对比另行独立进行） | 读取实时 DSH 会话中的 `usage.cacheReadTokens` 与 `usage.inputTokens + usage.cacheReadTokens` |
+| 实时 DSH 会话提示缓存命中率（本插件） | **10,353,568** tokens 时 **98%**；**17,641,483** tokens 时 **96.8%**（**17,071,616** 命中缓存；记录的未命中数 491,419 对不上：命中 + 未命中 = 17,563,035，比总量少 78,448。这一差额原因不明；仓库中没有逐请求日志，无法追溯。） | 在 `api.openai.com/v1/responses` 上运行 `dsh-chatgpt-siwc` 的实时 DSH 会话实测（同任务 Codex CLI A/B 对比另行独立进行） | 读取实时 DSH 会话中的 `usage.cacheReadTokens` 与 `usage.inputTokens + usage.cacheReadTokens` |
 | 实时 `service_tier: 'priority'` 单轮探针 | HTTP `200`，`1,391 ms`；`response.created` `service_tier: 'auto'`，`response.completed` `service_tier: 'default'`；`11` 输入、`0` 缓存、`5` 输出 tokens；响应头 `x-codex-safety-buffering-enabled: true`、`x-codex-safety-buffering-faster-model: gpt-6-luna`、`x-codex-turn-state` 存在 | `2.2.0` 实时探针，`gpt-6.2-astra`（目录 `service_tiers: priority`），`2026-12-02T23:43Z` | `scripts/probe-v220.mjs` |
 | 实时会话中途切换冷缓存测量 | Turn 1（`gpt-6.2-astra`、`default`）：`4,135` 输入 / `0` 缓存（`2,075 ms`）。Turn 2（`gpt-6.2-astra`、`default`）：`4,159` 输入 / `2,176` 缓存（**52.32%** 热命中，`1,458 ms`）。Turn 3（`gpt-6.2-astra`，切至 `priority`）：`4,183` 输入 / `0` 缓存（**冷缓存**，`1,842 ms`，完成态 `default`）。Turn 4（`gpt-6.2-sol`、`default`）：`4,207` 输入 / `0` 缓存（**冷缓存**，`1,212 ms`） | `2.2.0` 四轮探针，`23,546` 字符静态前缀（`10,661` 系统 + `12,885` 用户），间隔 `10s`，固定 `session-id` / `prompt_cache_key`，`2026-12-02T23:43Z` | `scripts/probe-v220.mjs` |
 | 提示缓存亲和性，独立基准 | 仅请求体 `prompt_cache_key`：6/6 次缓存为 0.00。加 `session_id` 请求头：6/6 次为 0.91–0.98，两个模型 | Kogen Bench 回合 `chatgpt-session-cache-1`，`api.openai.com/v1/responses` 上的合成 8 轮对话 | [bench.kogen.dev](https://bench.kogen.dev/rounds/chatgpt-session-cache-1/) |
@@ -406,7 +406,7 @@ import { setHasher } from 'siwc-core/hasher'
 | SIWC 登录（动态注册、PKCE、JWKS、刷新） | 可用 | 操作者报告 + `tests/oauth.test.ts`、`tests/login-recovery.test.ts`；实时登录是操作者步骤，绝不是自动化测试 |
 | 模型发现与按 slug 合并目录（`siwc-core/catalog`） | 可用 | `src/oauth.ts`、`SiwcClient.rebuildCatalog`、CLI `models`、`refreshDirect` 全部使用 `mergeCatalogModels`；`includeHiddenModels` + 工具 slug 过滤；`contextBudget` / `modelOverrides` 钳位 |
 | 按模型力度与快速层级（`serviceTier`） | 可用 | 目录力度与 `effortDescriptions`；`service_tier: 'priority'` 受目录与 `unsupportedServiceTiers` 门控，并在 `401` 重试后提供一次 `400` 回退 |
-| 提示缓存（键 + 请求头 + in-history + 重放） | 可用（已实时测量） | 实时 DSH 会话实测：**10,353,568** tokens 时 **98%**，**17,641,483** tokens 时 **97%**（17,071,616 命中，491,419 未命中）。会话中途切换 `serviceTier` 或模型会在切换轮落在冷缓存上（2.2.0 实时探针） |
+| 提示缓存（键 + 请求头 + in-history + 重放） | 可用（已实时测量） | 实时 DSH 会话实测：**10,353,568** tokens 时 **98%**，**17,641,483** tokens 时 **96.8%**（17,641,483 中 17,071,616 命中；记录的 491,419 未命中留下 78,448 个 token 原因不明）。会话中途切换 `serviceTier` 或模型会在切换轮落在冷缓存上（2.2.0 实时探针） |
 | 可移植核心提取（`siwc-core`） | 可用 | 零宿主和 `node:*` 导入，由 `tests/architecture.test.ts` 强制执行；捆绑进 tarball，并在安装后做了导入验证 |
 | 响应头前准入截止 | 可用 | 从已发布的 2.0.0 移植；`tests/admission-deadline.test.ts`（8 个测试） |
 | 设置卡片与账户 RPC（`SiwcCard` / `siwcAccount`） | 可用 | `2.2.0` 控件（`serviceTier`、`contextBudget`、`includeHiddenModels`、`modelOverrides`）、本地缓存命中率 %、安全目录表 + **刷新目录**、被动 `UsageWindow` 读取 |
@@ -418,7 +418,7 @@ import { setHasher } from 'siwc-core/hasher'
 
 已知限制：
 
-- `store: false` 意味着每次请求都会重新发送完整对话历史；实时 DSH 会话实测的 **97–98%** 缓存命中率使这变得实用，但在会话中途切换 `serviceTier` 或 `model` 时，切换那一轮会落在冷缓存上（2.2.0 探针实测为 `0` 缓存对比热基线 `2,176`）。
+- `store: false` 意味着每次请求都会重新发送完整对话历史；实时 DSH 会话实测的 **96.8–98%** 缓存命中率使这变得实用，但在会话中途切换 `serviceTier` 或 `model` 时，切换那一轮会落在冷缓存上（2.2.0 探针实测为 `0` 缓存对比热基线 `2,176`）。
 - 同任务 Codex CLI A/B 对比缓存测量另行独立进行，尚未运行。
 - 推理项发送时不带 `id`（见 `CONTEXT.md` rc.5 一节）。
 - 持有 `accounts.json.lock` 的进程被杀死后会留下孤儿锁，阻塞写者，直到手动删除（dsh-atomic-write 策略；`CONTEXT.md` 安全一节）。
@@ -459,7 +459,7 @@ npm pack --dry-run
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
-| 2.2.0 | 2026-12-02 | 速度层级（`serviceTier`，带目录门控与排在 `401` 后的单次 `400` 回退）、跨 3 个写入路径共享 `mergeCatalogModels`、`contextBudget` / `modelOverrides` 钳位、`includeHiddenModels` + 工具模型过滤、被动 `x-codex-*` / `x-ratelimit-*` 用量窗口采集、设置卡片目录与遥测面板、实时 DSH 会话实测（97–98%）与 priority/切换探针、GitHub Wiki 精简 |
+| 2.2.0 | 2026-12-02 | 速度层级（`serviceTier`，带目录门控与排在 `401` 后的单次 `400` 回退）、跨 3 个写入路径共享 `mergeCatalogModels`、`contextBudget` / `modelOverrides` 钳位、`includeHiddenModels` + 工具模型过滤、被动 `x-codex-*` / `x-ratelimit-*` 用量窗口采集、设置卡片目录与遥测面板、实时 DSH 会话实测（96.8–98%）与 priority/切换探针、GitHub Wiki 精简 |
 | 2.1.0（npm `latest`，`v2.1.0`） | 2026-12-02 | rc.5 引擎线移植到 main：可靠性、认证加固、目录新鲜度、用户体验、不含宿主的 `siwc-core` 提取（捆绑）、从 2.0.0 移植的响应头前准入截止，外加 R4 发现元数据（`dsh` 清单、`icon`、`locale/*.json`）、`siwc_discover` 工具与 CLI `discover` |
 | 2.0.2（npm） | 2026-11-11 | 2.0.x 标签上的缓存亲和性与推理修复；回退了 2.0.0 的适配器/locale 新增 |
 | 2.0.1（npm） | 2026-11-10 | 发布到 npm；**不包含** rc.5 引擎线 |
@@ -510,4 +510,4 @@ npm pack --dry-run
 
 ---
 
-<sub>事实于 `2026-12-02` 对照 `v2.1.0`（`e1b88ea`）及 `2.2.0` 准备树核对（Node 24.22.1），包含实时 DSH 会话实测（97–98% 缓存命中率）与工作流 C 的 `priority`/切换探针数据。英文原文：[English](WIKI.md)。</sub>
+<sub>事实于 `2026-12-02` 对照 `v2.1.0`（`e1b88ea`）及 `2.2.0` 准备树核对（Node 24.22.1），包含实时 DSH 会话实测（96.8–98% 缓存命中率）与工作流 C 的 `priority`/切换探针数据。英文原文：[English](WIKI.md)。</sub>

@@ -10,7 +10,7 @@
 [![Node](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-4D6BFE?style=for-the-badge)](package.json)
 [![测试](https://img.shields.io/badge/测试-637%20通过-2EA043?style=for-the-badge)](tests)
-[![提示缓存](https://img.shields.io/badge/提示缓存-97%25%20实测-555555?style=for-the-badge)](#缓存实测)
+[![提示缓存](https://img.shields.io/badge/提示缓存-96.8%25%20实测-555555?style=for-the-badge)](#缓存实测)
 
 [![Wiki](https://img.shields.io/badge/文档-Wiki-0969DA)](https://github.com/calisweetleaf/dsh-siwc-native/wiki/Home-zh-CN) [![GitHub 仓库](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ 语料库贡献者](https://img.shields.io/badge/XERJ语料库-贡献者-8A2BE2)](https://hub.xerj.org/contributors/calisweetleaf)
 
@@ -37,7 +37,7 @@ dsh-chatgpt-siwc 2.2.0  live DSH sessions, api.openai.com/v1/responses
 
 session   tokens        cached        uncached   cache hit
 A         10,353,568    -             -          98%
-B         17,641,483    17,071,616    491,419    97%
+B         17,641,483    17,071,616    491,419*   96.8%
 
 2.2.0 mid-session switch probe (scripts/probe-v220.mjs, gpt-6.2-astra / gpt-6.2-sol)
 turn 1    default                      4,135 in        0 cached   cold start
@@ -46,7 +46,7 @@ turn 3    serviceTier -> priority      4,183 in        0 cached   cold
 turn 4    model -> gpt-6.2-sol         4,207 in        0 cached   cold
 ```
 
-会话 A：`10,353,568` 个 token，命中率 98%。会话 B：`17,641,483` 个 token，其中 `17,071,616` 命中缓存、`491,419` 未命中，命中率 97%。探针第 2 轮热缓存命中 52.32%（`2,176 / 4,159`）；第 3 轮切换 `serviceTier`、第 4 轮切换模型时均为冷缓存（`0` 命中）。
+会话 A：`10,353,568` 个 token，命中率 98%。会话 B：`17,641,483` 个 token，其中 `17,071,616` 命中缓存，命中率 96.8%。\* 96.8% 即 17,641,483 个输入 token 总量中有 17,071,616 个命中缓存，以此为准。记录的未命中数 491,419 对不上：命中 + 未命中 = 17,563,035，比总量少 78,448。这一差额原因不明；仓库中没有逐请求日志，无法追溯。会话 A 没有记录命中/未命中明细。探针第 2 轮热缓存命中 52.32%（`2,176 / 4,159`）；第 3 轮切换 `serviceTier`、第 4 轮切换模型时均为冷缓存（`0` 命中）。
 
 线路构建器（`siwc-core`）里有四件事让命中得以成立：
 

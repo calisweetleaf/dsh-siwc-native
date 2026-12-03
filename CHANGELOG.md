@@ -39,6 +39,10 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 
 ### Fixed
 
+- Cache evidence arithmetic: session B is 17,071,616 cached of 17,641,483 total
+  = **96.8%** (was rounded up to 97%). The recorded 491,419 uncached does not
+  reconcile (cached + uncached = 17,563,035, 78,448 short); the gap is
+  unexplained and is now stated as such in README, Wiki, DETAIL and CONTEXT.
 - `CONTEXT.md` claimed 2.2.0 reported `textOnlyInput: false` /
   `surfaceImageInput: true`; 2.2.0 actually reported the opposite. Corrected.
 
@@ -49,7 +53,7 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 write paths, global `contextBudget` and per-model `modelOverrides` clamping,
 `includeHiddenModels` with utility-slug exclusion, passive usage-window header
 capture, the Settings Card catalog & telemetry panel, live DSH session
-prompt-cache measurements (**97–98%**), Workstream C live `priority`/switch
+prompt-cache measurements (**96.8–98%**), Workstream C live `priority`/switch
 probes, and a collapsed bilingual GitHub Wiki.
 
 ### Wire & Core (`siwc-core`)
@@ -123,8 +127,9 @@ probes, and a collapsed bilingual GitHub Wiki.
 ### Live Measurements & Docs
 
 - **Live DSH session prompt-cache measurements:** **98%** at `10,353,568`
-  tokens and **97%** at `17,641,483` tokens (`17,071,616` cached, `491,419`
-  uncached); same-task Codex CLI A/B is separate (`docs/WIKI.md`, `README.md`,
+  tokens and **96.8%** at `17,641,483` tokens (`17,071,616` cached; corrected
+  from 97% — the recorded `491,419` uncached leaves `78,448` tokens of the
+  total unexplained); same-task Codex CLI A/B is separate (`docs/WIKI.md`, `README.md`,
   `docs/DETAIL.md`).
 - **Workstream C live probes (`scripts/probe-v220.mjs`, non-shipped):** 1-turn
   `service_tier: 'priority'` probe on `gpt-6.2-astra` returned HTTP `200`

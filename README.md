@@ -10,7 +10,7 @@ English | [简体中文](README.zh-CN.md)
 [![Node](https://img.shields.io/badge/node-%5E22.19.0%20%7C%7C%20%3E%3D24.0.0-339933?style=for-the-badge&logo=node.js&logoColor=white)](package.json)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-4D6BFE?style=for-the-badge)](package.json)
 [![Tests](https://img.shields.io/badge/tests-637%20passing-2EA043?style=for-the-badge)](tests)
-[![Prompt cache](https://img.shields.io/badge/prompt%20cache-97%25%20measured-555555?style=for-the-badge)](#cache-evidence)
+[![Prompt cache](https://img.shields.io/badge/prompt%20cache-96.8%25%20measured-555555?style=for-the-badge)](#cache-evidence)
 
 [![Wiki](https://img.shields.io/badge/docs-Wiki-0969DA)](https://github.com/calisweetleaf/dsh-siwc-native/wiki) [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/calisweetleaf/dsh-siwc-native) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/calisweetleaf/badge.svg)](https://hub.xerj.org/contributors/calisweetleaf)
 
@@ -37,7 +37,7 @@ dsh-chatgpt-siwc 2.2.0  live DSH sessions, api.openai.com/v1/responses
 
 session   tokens        cached        uncached   cache hit
 A         10,353,568    -             -          98%
-B         17,641,483    17,071,616    491,419    97%
+B         17,641,483    17,071,616    491,419*   96.8%
 
 2.2.0 mid-session switch probe (scripts/probe-v220.mjs, gpt-6.2-astra / gpt-6.2-sol)
 turn 1    default                      4,135 in        0 cached   cold start
@@ -45,6 +45,8 @@ turn 2    default                      4,159 in    2,176 cached   52.32% warm
 turn 3    serviceTier -> priority      4,183 in        0 cached   cold
 turn 4    model -> gpt-6.2-sol         4,207 in        0 cached   cold
 ```
+
+\* Session B: 96.8% is 17,071,616 cached of 17,641,483 total input tokens, the authoritative figure. The recorded uncached count, 491,419, does not reconcile: cached + uncached = 17,563,035, 78,448 short of the total. That gap is unexplained; no per-request log is committed, so it cannot be traced. Session A has no recorded cached/uncached breakdown.
 
 Four things in the wire builder (`siwc-core`) make those hits land:
 
