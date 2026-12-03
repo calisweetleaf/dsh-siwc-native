@@ -69,6 +69,9 @@ export declare const errorEn: {
     readonly modelCatalogHttp: "model catalog request failed (HTTP {status})";
     readonly modelCatalogNotObject: "model catalog response is not an object";
     readonly modelCatalogNoRows: "model catalog response contains neither models nor data";
+    readonly catalogAccountChanged: "The signed-in account changed during catalog refresh. Refresh the model index again.";
+    readonly usageAccountChanged: "The signed-in account changed during usage recording; this response's usage was not recorded.";
+    readonly usageWindowAccountChanged: "The signed-in account changed during usage-window recording; the observed usage window was not saved.";
     readonly configProviderEmpty: "provider route name must not be empty";
     readonly configAppNameEmpty: "app name must not be empty";
     readonly configUnsupportedEffort: "unsupported reasoning effort \"{effort}\"";

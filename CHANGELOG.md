@@ -39,6 +39,12 @@ All notable changes to `dsh-chatgpt-siwc`. The format follows
 
 ### Fixed
 
+- Restored the localized `catalogAccountChanged` refusal lost in 2.0.2
+  (`cf9c5d7`): `AccountsStore.saveModels` throws
+  `SiwcError.fromKey('catalogAccountChanged', 'CATALOG_ACCOUNT_CHANGED')` with
+  the rc.3 EN/zh-CN text. The two usage-recording refusals get the same
+  treatment (`USAGE_ACCOUNT_CHANGED`, `USAGE_WINDOW_ACCOUNT_CHANGED`); their
+  callers still swallow them, so behavior is unchanged apart from the text.
 - Cache evidence arithmetic: session B is 17,071,616 cached of 17,641,483 total
   = **96.8%** (was rounded up to 97%). The recorded 491,419 uncached does not
   reconcile (cached + uncached = 17,563,035, 78,448 short); the gap is

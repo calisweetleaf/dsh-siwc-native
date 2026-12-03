@@ -74,6 +74,8 @@ describe('the English error templates reproduce the strings other modules mint',
   const dictionaryNative = new Set<string>([
     'planUsageLimitExceeded', 'planUsageUnavailable', 'planNotEntitled', 'planNotGranted',
     'planRefused', 'planRefusedWithDetail', 'planRequestFailed', 'loginInProgressShort', 'accountRequestFailed',
+    // Minted by SiwcError.fromKey in src/store.ts, so the dictionary is the only copy.
+    'catalogAccountChanged', 'usageAccountChanged', 'usageWindowAccountChanged',
   ])
   const srcRoots = [
     resolve(import.meta.dirname, '../src'),

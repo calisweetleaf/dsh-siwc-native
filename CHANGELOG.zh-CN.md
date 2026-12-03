@@ -32,6 +32,11 @@
 
 ### 修复
 
+- 恢复 2.0.2（`cf9c5d7`）中丢失的本地化 `catalogAccountChanged` 错误：
+  `AccountsStore.saveModels` 抛出
+  `SiwcError.fromKey('catalogAccountChanged', 'CATALOG_ACCOUNT_CHANGED')`，使用 rc.3 的
+  中英文文本。两处用量记录错误同样处理（`USAGE_ACCOUNT_CHANGED`、
+  `USAGE_WINDOW_ACCOUNT_CHANGED`）；其调用方仍会吞掉这些错误，因此除文本外行为不变。
 - 缓存实测算术：会话 B 为 17,641,483 总量中 17,071,616 命中 = **96.8%**（此前向上取整为
   97%）。记录的 491,419 未命中对不上（命中 + 未命中 = 17,563,035，少 78,448）；差额原因
   不明，现已在 README、Wiki、DETAIL 与 CONTEXT 中如实说明。

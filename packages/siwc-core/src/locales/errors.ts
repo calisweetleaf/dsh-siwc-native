@@ -84,6 +84,11 @@ export const errorEn = {
   modelCatalogHttp: 'model catalog request failed (HTTP {status})',
   modelCatalogNotObject: 'model catalog response is not an object',
   modelCatalogNoRows: 'model catalog response contains neither models nor data',
+  catalogAccountChanged: 'The signed-in account changed during catalog refresh. Refresh the model index again.',
+
+  // Local usage meter.
+  usageAccountChanged: "The signed-in account changed during usage recording; this response's usage was not recorded.",
+  usageWindowAccountChanged: 'The signed-in account changed during usage-window recording; the observed usage window was not saved.',
 
   // Configuration.
   configProviderEmpty: 'provider route name must not be empty',
@@ -173,6 +178,10 @@ export const errorZh: Record<ErrorMessageKey, string> = {
   modelCatalogHttp: '模型目录请求失败（HTTP {status}）',
   modelCatalogNotObject: '模型目录响应不是对象',
   modelCatalogNoRows: '模型目录响应中既没有 models 也没有 data',
+  catalogAccountChanged: '刷新目录期间，登录账户已更改。请重新刷新模型索引。',
+
+  usageAccountChanged: '记录用量期间，登录账户已更改；本次响应的用量未被记录。',
+  usageWindowAccountChanged: '记录用量窗口期间，登录账户已更改；观测到的用量窗口未保存。',
 
   configProviderEmpty: '提供方路由名称不能为空',
   configAppNameEmpty: '应用名称不能为空',

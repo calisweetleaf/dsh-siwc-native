@@ -275,7 +275,7 @@ export class AccountsStore implements SiwcAccountsStore {
     await this.modify((doc) => {
       const account = doc.accounts[identity.client_id]
       if (!isSignedIn(account) || !planGranted(account) || account.subject !== identity.subject) {
-        throw new Error('SIWC account changed during model catalog refresh')
+        throw SiwcError.fromKey('catalogAccountChanged', 'CATALOG_ACCOUNT_CHANGED')
       }
       account.models = models
       account.modelsEndpoint = endpoint
@@ -290,7 +290,7 @@ export class AccountsStore implements SiwcAccountsStore {
     await this.modify((doc) => {
       const account = doc.accounts[identity.client_id]
       if (account === undefined || account.subject !== identity.subject) {
-        throw new Error('SIWC account changed during usage recording')
+        throw SiwcError.fromKey('usageAccountChanged', 'USAGE_ACCOUNT_CHANGED')
       }
       const now = new Date().toISOString()
       const totals: UsageTotals = account.usage ?? { requests: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, reasoningTokens: 0, since: now, lastAt: now }
@@ -311,7 +311,7 @@ export class AccountsStore implements SiwcAccountsStore {
     await this.modify((doc) => {
       const account = doc.accounts[identity.client_id]
       if (account === undefined || account.subject !== identity.subject) {
-        throw new Error('SIWC account changed during usage-window recording')
+        throw SiwcError.fromKey('usageWindowAccountChanged', 'USAGE_WINDOW_ACCOUNT_CHANGED')
       }
       account.usageWindow = snapshot
     })
