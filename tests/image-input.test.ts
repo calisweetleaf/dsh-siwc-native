@@ -207,6 +207,34 @@ describe('adapter: per-model gating and wire behavior', () => {
     expect(r.calls).toEqual([{ id: 'sha256:aaaaaaaaaaaaaaaa', target: { width: 2, height: 2, maxBytes: PNG.byteLength } }])
   })
 
+  it('preserves two surface images in order in one request and on the next turn', async () => {
+    const a = ref()
+    const b = ref('sha256:bbbbbbbbbbbbbbbb', 'image/jpeg', JPEG.byteLength)
+    const r = storeReader({
+      [a.attachmentId]: { data: PNG, mediaType: 'image/png' },
+      [b.attachmentId]: { data: JPEG, mediaType: 'image/jpeg' },
+    })
+    const { adapter, bodies } = await harness(r)
+    const first = user('u1', [imageBlock(a), { type: 'text', text: 'then' }, imageBlock(b)])
+    const options = { provider: 'p', model: 'vision-model' }
+    const turn1 = await drain(adapter.stream({ ...options, messages: [first] }))
+    const turn2 = await drain(adapter.stream({
+      ...options,
+      messages: [first, user('u2', [{ type: 'text', text: 'compare them again' }])],
+    }))
+    expect([turn1.error, turn2.error]).toEqual([undefined, undefined])
+    expect(bodies).toHaveLength(2)
+    for (const body of bodies) {
+      const input = body.input as { content?: { type: string; image_url?: string }[] }[]
+      expect(input.flatMap(item => item.content ?? [])
+        .filter(part => part.type === 'input_image').map(part => part.image_url)).toEqual([
+        `data:image/png;base64,${b64(PNG)}`,
+        `data:image/jpeg;base64,${b64(JPEG)}`,
+      ])
+      expect(body.store).toBe(false)
+    }
+  })
+
   it.each(['text-model', 'silent-model', 'uncatalogued-model'])('falls back to the host text projection for %s and reads no bytes', async model => {
     const r = reader()
     const { adapter, bodies } = await harness(r)
