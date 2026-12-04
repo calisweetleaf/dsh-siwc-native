@@ -20,6 +20,8 @@
 
 本节说明这个插件是什么，以及它所走的路线为什么重要。`dsh-chatgpt-siwc` 让 DeepSeek Harness（DSH）用你自己的 ChatGPT Plus/Pro 套餐来服务模型调用，而且走的是 OpenAI 文档化的方式：通过 Sign in with ChatGPT（SIWC）进行动态 OAuth 注册，然后携带签发给本应用、属于你自己的 SIWC 令牌，调用位于 `https://api.openai.com/v1` 的公共 Responses API。
 
+这不是 ChatGPT 套壳，也不是 Codex API 的鉴权调用。它是官方 Sign in with ChatGPT 路线，从头到尾都是：动态 OAuth 注册，然后用签发给本应用的令牌调用公共 Responses API。它不替代 Codex，也不替代 ChatGPT。它是全新的东西——你自己的套餐，不经过任何中间方。按设计去中心化：没有中转，没有账户池，没有集中凭据。每个用户都用自己的账户登录，该账户的令牌只会与该账户自己的请求一起使用。
+
 就我对 awesome-deepseek-harness 所列插件的了解，这是唯一一个走这条官方路线的 DSH 插件。那里其他的订阅类与 OAuth 类插件，要么经由 Codex 后端，要么读取本机的 Codex 凭据。本插件两者都不做：
 
 - 从不调用 `chatgpt.com/backend-api/codex`。
@@ -67,7 +69,7 @@ turn 4    model -> gpt-6.2-sol         4,207 in        0 cached   cold
 
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc              # 从 npm 安装
-dsh plugin --profile web add ./dsh-chatgpt-siwc-2.2.0.tgz  # 从打包好的 tarball 安装
+dsh plugin --profile web add ./dsh-chatgpt-siwc-2.3.0.tgz  # 从打包好的 tarball 安装
 dsh plugin --profile web why dsh-chatgpt-siwc              # 查看链接关系与解析到的版本
 dsh web --dump-config                                      # 确认 siwc-dsh-core 路由配置
 ```

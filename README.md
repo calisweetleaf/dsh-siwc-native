@@ -20,6 +20,8 @@ English | [简体中文](README.zh-CN.md)
 
 This section says what the plugin is and why the route it takes matters. `dsh-chatgpt-siwc` lets DeepSeek Harness (DSH) serve model calls from your own ChatGPT Plus/Pro plan, and it gets there the way OpenAI documents it: Sign in with ChatGPT (SIWC) with dynamic OAuth registration, then the public Responses API at `https://api.openai.com/v1`, authenticated with the SIWC token issued to you for this app.
 
+This is not a ChatGPT wrapper, and it is not a Codex API auth call. It is the official Sign in with ChatGPT route, end to end: dynamic OAuth registration, then the public Responses API with the token issued to this app. It does not replace Codex, and it does not replace ChatGPT. It is something new entirely — your own plan, reached directly. Decentralized by design: no relay, no pooled account, no central credential. Every user signs in with their own account, and that account's token only ever travels with that account's requests.
+
 As far as I can tell from the plugins listed in awesome-deepseek-harness, this is the only DSH plugin on that official route. The other subscription and OAuth plugins there go through the Codex backend or read the local Codex credentials. This one does neither:
 
 - It never calls `chatgpt.com/backend-api/codex`.
@@ -67,7 +69,7 @@ This section gets the plugin into DSH. You need Node `^22.19.0 || >=24.0.0` and 
 
 ```bash
 dsh plugin --profile web add dsh-chatgpt-siwc              # from npm
-dsh plugin --profile web add ./dsh-chatgpt-siwc-2.2.0.tgz  # from a packed tarball
+dsh plugin --profile web add ./dsh-chatgpt-siwc-2.3.0.tgz  # from a packed tarball
 dsh plugin --profile web why dsh-chatgpt-siwc              # inspect linkage and resolved version
 dsh web --dump-config                                      # confirm the siwc-dsh-core route config
 ```
