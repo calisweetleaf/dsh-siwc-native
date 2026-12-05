@@ -1,0 +1,42 @@
+cff-version: 1.2.0
+message: "If you use this software in your research or development, please cite it using the metadata below."
+type: software
+title: "DSH-SIWC Native: Sign in with ChatGPT Provider for DeepSeek Harness"
+authors:
+  - family-names: Rowell
+    given-names: Christian Trey
+    alias: Daeron
+    affiliation: "Somnus Sovereign Systems"
+version: "2.3.0"
+date-released: 2026-12-03
+license: MIT
+repository-code: "https://github.com/calisweetleaf/dsh-siwc-native"
+repository-artifact: "https://www.npmjs.com/package/dsh-chatgpt-siwc/v/2.3.0"
+url: "https://github.com/calisweetleaf/dsh-siwc-native"
+abstract: >-
+  An open-source native provider for DeepSeek Harness implementing Sign in
+  with ChatGPT authentication and integration with the OpenAI Responses API.
+  The software supports live model discovery, prompt-cache affinity,
+  encrypted reasoning replay, per-model multimodal image input, and
+  standalone command-line operations. Distributed through npm and npx,
+  it also supports source builds and locally built DeepSeek Harness
+  installations. Developed by Somnus Sovereign Systems as independent
+  infrastructure for interoperable AI inference and agentic computing.
+keywords:
+  - artificial intelligence
+  - large language models
+  - agentic computing
+  - AI harness
+  - inference infrastructure
+  - model interoperability
+  - DeepSeek Harness
+  - Sign in with ChatGPT
+  - OpenAI Responses API
+  - OAuth
+  - prompt caching
+  - reasoning replay
+  - multimodal inference
+  - sovereign AI systems
+  - TypeScript
+  - open-source software
+  - Somnus Sovereign Systems
